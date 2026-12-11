@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     celery_broker_url: str = "redis://localhost:6379/0"
     celery_result_backend: str = "redis://localhost:6379/1"
     celery_visibility_timeout: int = 60
+    worker_lock_ttl_seconds: int = 12
+    worker_lock_blocking_timeout_seconds: int = 3
 
     # Object storage (MinIO locally, S3 / GCS interoperable in cloud)
     s3_endpoint_url: str = "http://localhost:9000"
