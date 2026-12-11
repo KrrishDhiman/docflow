@@ -1,0 +1,23 @@
+name: Build and Deploy
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend & frontend images
+        run: |
+          docker build -t docflow-backend:${{ github.ref_name }} ./backend
+          docker build -t docflow-frontend:${{ github.ref_name }} ./frontend

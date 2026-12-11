@@ -1,0 +1,258 @@
+[
+  {
+    "id": "qa_sql_00",
+    "question": "How much did we pay Rodriguez Figueroa and Sanchez in total?",
+    "expected_route": "sql",
+    "expected_fact": "2435.40",
+    "expected_document": "train_80/inv-2000.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_01",
+    "question": "How much did we pay Doyle Ltd in total?",
+    "expected_route": "sql",
+    "expected_fact": "1225.40",
+    "expected_document": "train_80/inv-2001.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_02",
+    "question": "How much did we pay Mcclain Miller and Henderson in total?",
+    "expected_route": "sql",
+    "expected_fact": "3710.85",
+    "expected_document": "train_80/inv-2002.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_03",
+    "question": "How much did we pay Davis and Sons in total?",
+    "expected_route": "sql",
+    "expected_fact": "4099.70",
+    "expected_document": "train_80/inv-2003.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_04",
+    "question": "How much did we pay Guzman Hoffman and Baldwin in total?",
+    "expected_route": "sql",
+    "expected_fact": "2827.00",
+    "expected_document": "train_80/inv-2004.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_05",
+    "question": "How much did we pay Gardner Robinson and Lawrence in total?",
+    "expected_route": "sql",
+    "expected_fact": "3223.00",
+    "expected_document": "train_80/inv-2005.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_06",
+    "question": "How much did we pay Blake and Sons in total?",
+    "expected_route": "sql",
+    "expected_fact": "1779.25",
+    "expected_document": "train_80/inv-2006.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_07",
+    "question": "How much did we pay Henderson Ramirez and Lewis in total?",
+    "expected_route": "sql",
+    "expected_fact": "2711.50",
+    "expected_document": "train_80/inv-2007.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_08",
+    "question": "How much did we pay Garcia-James in total?",
+    "expected_route": "sql",
+    "expected_fact": "7004.80",
+    "expected_document": "train_80/inv-2008.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_09",
+    "question": "How much did we pay Abbott-Munoz in total?",
+    "expected_route": "sql",
+    "expected_fact": "634.70",
+    "expected_document": "train_80/inv-2009.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_10",
+    "question": "How much did we pay Blair PLC in total?",
+    "expected_route": "sql",
+    "expected_fact": "367.40",
+    "expected_document": "train_80/inv-2030.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_11",
+    "question": "How much did we pay Dudley Group in total?",
+    "expected_route": "sql",
+    "expected_fact": "31.90",
+    "expected_document": "train_80/inv-2031.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_12",
+    "question": "How much did we pay Arnold Ltd in total?",
+    "expected_route": "sql",
+    "expected_fact": "1980.00",
+    "expected_document": "train_80/inv-2032.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_13",
+    "question": "How much did we pay Mcclure Ward and Lee in total?",
+    "expected_route": "sql",
+    "expected_fact": "1534.50",
+    "expected_document": "train_80/inv-2033.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_sql_14",
+    "question": "How much did we pay Williams and Sons in total?",
+    "expected_route": "sql",
+    "expected_fact": "1056.00",
+    "expected_document": "train_80/inv-2034.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_00",
+    "question": "Which document includes INV-2018 for Ergonomic Desk Chair?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2018",
+    "expected_document": "train_80/inv-2018.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_01",
+    "question": "Which document includes INV-2019 for Heavy Duty Primer 5L?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2019",
+    "expected_document": "train_80/inv-2019.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_02",
+    "question": "Which document includes INV-2020 for Ergonomic Desk Chair?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2020",
+    "expected_document": "train_80/inv-2020.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_03",
+    "question": "Which document includes INV-2021 for Heavy Duty Primer 5L?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2021",
+    "expected_document": "train_80/inv-2021.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_04",
+    "question": "Which document includes INV-2022 for Thermal Label Rolls (24pk)?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2022",
+    "expected_document": "train_80/inv-2022.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_05",
+    "question": "Which document includes INV-2023 for Security Audit Retainer?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2023",
+    "expected_document": "train_80/inv-2023.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_06",
+    "question": "Which document includes INV-2024 for Cloud Compute Cluster?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2024",
+    "expected_document": "train_80/inv-2024.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_07",
+    "question": "Which document includes INV-2025 for Security Audit Retainer?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2025",
+    "expected_document": "train_80/inv-2025.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_08",
+    "question": "Which document includes INV-2026 for Heavy Duty Primer 5L?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2026",
+    "expected_document": "train_80/inv-2026.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_09",
+    "question": "Which document includes INV-2027 for Network Switch 24-Port?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2027",
+    "expected_document": "train_80/inv-2027.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_10",
+    "question": "Which document includes INV-2028 for Managed Postgres Node?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2028",
+    "expected_document": "train_80/inv-2028.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_11",
+    "question": "Which document includes INV-2029 for Managed Postgres Node?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2029",
+    "expected_document": "train_80/inv-2029.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_12",
+    "question": "Which document includes INV-2030 for Managed Postgres Node?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2030",
+    "expected_document": "train_80/inv-2030.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_13",
+    "question": "Which document includes INV-2031 for Thermal Label Rolls (24pk)?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2031",
+    "expected_document": "train_80/inv-2031.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_14",
+    "question": "Which document includes INV-2032 for Security Audit Retainer?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2032",
+    "expected_document": "train_80/inv-2032.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_15",
+    "question": "Which document includes INV-2033 for Cloud Compute Cluster?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2033",
+    "expected_document": "train_80/inv-2033.pdf",
+    "expected_page": 1
+  },
+  {
+    "id": "qa_rag_16",
+    "question": "Which document includes INV-2034 for Ergonomic Desk Chair?",
+    "expected_route": "vector_search",
+    "expected_fact": "INV-2034",
+    "expected_document": "train_80/inv-2034.pdf",
+    "expected_page": 1
+  }
+]

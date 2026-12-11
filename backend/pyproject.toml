@@ -1,0 +1,90 @@
+[project]
+name = "docflow"
+version = "0.1.0"
+description = "DocFlow: Multi-tenant AI document processing SaaS with human review and hybrid RAG"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "alembic>=1.14.0",
+  "asyncpg>=0.30.0",
+  "authlib>=1.3.2",
+  "boto3>=1.35.0",
+  "celery[redis]>=5.4.0",
+  "faker>=33.0.0",
+  "fastapi>=0.115.0",
+  "flower>=2.0.1",
+  "httpx>=0.28.0",
+  "itsdangerous>=2.2.0",
+  "langchain-anthropic>=0.3.0",
+  "langchain-core>=0.3.20",
+  "langchain-google-genai>=2.0.5",
+  "langchain-openai>=0.2.10",
+  "langfuse>=2.55.0",
+  "langgraph>=0.2.50",
+  "langgraph-checkpoint-postgres>=2.0.0",
+  "mcp>=1.2.0",
+  "pdfplumber>=0.11.4",
+  "pgvector>=0.3.6",
+  "pillow>=11.0.0",
+  "psycopg[binary]>=3.2.3",
+  "pwdlib[argon2]>=0.2.1",
+  "pydantic[email]>=2.10.0",
+  "pydantic-settings>=2.6.0",
+  "pyjwt[crypto]>=2.10.0",
+  "pymupdf>=1.25.0",
+  "pytesseract>=0.3.13",
+  "python-multipart>=0.0.17",
+  "redis>=5.2.0",
+  "reportlab>=4.2.5",
+  "sentry-sdk>=2.19.0",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "structlog>=24.4.0",
+  "uvicorn[standard]>=0.32.0",
+]
+
+[dependency-groups]
+dev = [
+  "boto3-stubs[s3]>=1.35.0",
+  "mypy>=1.13.0",
+  "pre-commit>=4.0.0",
+  "pytest>=8.3.0",
+  "pytest-asyncio>=0.24.0",
+  "ruff>=0.8.0",
+  "types-reportlab>=4.2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/docflow"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+  "fastapi.Depends",
+  "fastapi.Header",
+  "fastapi.Query",
+  "docflow.api.deps.require_roles",
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "pytesseract.*", "authlib.*", "pdfplumber.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

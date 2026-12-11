@@ -1,0 +1,30 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: docflow-worker
+spec:
+  template:
+    metadata:
+      annotations:
+        # Celery workers must stay alive continuously without CPU throttling between jobs
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "3"
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/cloudsql-instances: PROJECT_ID:REGION:docflow-pg
+    spec:
+      serviceAccountName: docflow-worker-sa@PROJECT_ID.iam.gserviceaccount.com
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/docflow/backend:latest
+          command: ["celery", "-A", "docflow.worker.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          env:
+            - name: ENVIRONMENT
+              value: production
+            - name: SYNC_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: docflow-sync-database-url
+                  key: latest
