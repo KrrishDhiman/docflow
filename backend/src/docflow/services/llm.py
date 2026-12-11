@@ -306,7 +306,10 @@ class DemoLLMProvider:
 
         subtotal = _find_amount(r"Sub[\s\-]?total")
         tax = _find_amount(r"(?:Sales\s+)?Tax(?:\s*\([^)]*\))?|VAT|GST")
-        total = _find_amount(r"(?:Grand\s+|Amount\s+|Balance\s+)?Total(?:\s+Due)?")
+        # The lookbehinds stop "Sub-total" / "Sub total" being read as the total.
+        total = _find_amount(
+            r"(?<!sub-)(?<!sub )(?:Grand\s+|Amount\s+|Balance\s+)?Total(?:\s+Due)?"
+        )
 
         subtotal_val = subtotal if subtotal is not None else 0.0
         tax_val = tax if tax is not None else 0.0

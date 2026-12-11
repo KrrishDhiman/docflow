@@ -32,6 +32,7 @@ from docflow.services.extractor import (
     should_auto_approve,
     validate_extraction,
 )
+from docflow.services.llm import DemoLLMProvider
 from docflow.services.parser import ParsedDocument, ParsedPage
 from docflow.services.storage import sanitize_filename, sniff_mime_type
 
@@ -218,3 +219,10 @@ def test_repair_does_not_overwrite_printed_discrepancy() -> None:
     assert outcome2.payload.fields.total == 950.0
     assert outcome2.status == "needs_review"
     assert len(outcome2.validation_errors) >= 1
+
+
+@pytest.mark.parametrize("label", ["Sub-total", "Sub total", "Subtotal"])
+def test_subtotal_label_is_not_read_as_total(label: str) -> None:
+    text = f"Vendor: Acme\n{label}: 240.00\nGST/Tax: 24.00\nGrand Total: 264.00\n"
+    fields = DemoLLMProvider().extract(text)[0].fields
+    assert (fields.subtotal, fields.total) == (240.0, 264.0)
