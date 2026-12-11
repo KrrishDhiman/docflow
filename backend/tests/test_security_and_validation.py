@@ -226,3 +226,13 @@ def test_subtotal_label_is_not_read_as_total(label: str) -> None:
     text = f"Vendor: Acme\n{label}: 240.00\nGST/Tax: 24.00\nGrand Total: 264.00\n"
     fields = DemoLLMProvider().extract(text)[0].fields
     assert (fields.subtotal, fields.total) == (240.0, 264.0)
+
+
+def test_message_text_drops_gemini_thought_signature_blocks() -> None:
+    from docflow.services.llm import message_text
+
+    blocks = [
+        {"type": "text", "text": "Your total is USD 99.00.", "extras": {"signature": "abc=="}},
+    ]
+    assert message_text(blocks) == "Your total is USD 99.00."
+    assert message_text("plain") == "plain"

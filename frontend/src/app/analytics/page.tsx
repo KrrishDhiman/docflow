@@ -6,6 +6,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -17,6 +18,25 @@ import { AppShell } from "@/components/AppShell";
 import { apiFetch } from "@/lib/api";
 import type { AccuracySummary, MonthlySpendItem, VendorSpendItem } from "@/lib/types";
 import { formatCurrency } from "@/lib/utils";
+
+const CURRENCY_COLORS = ["#ff6a2b", "#22d3ee", "#a3e635", "#f472b6", "#facc15", "#a78bfa"];
+
+/** One row per x value, one column per currency, so each currency gets its own series. */
+function pivotByCurrency<T extends { currency: string }>(
+  rows: T[],
+  xKey: keyof T & string,
+  valueKey: keyof T & string,
+): { data: Record<string, string | number>[]; currencies: string[] } {
+  const currencies = Array.from(new Set(rows.map((r) => r.currency))).sort();
+  const byX = new Map<string, Record<string, string | number>>();
+  for (const r of rows) {
+    const x = String(r[xKey]);
+    const row = byX.get(x) ?? { [xKey]: x };
+    row[r.currency] = ((row[r.currency] as number) || 0) + Number(r[valueKey]);
+    byX.set(x, row);
+  }
+  return { data: Array.from(byX.values()), currencies };
+}
 
 export default function AnalyticsPage() {
   const vendorQuery = useQuery({
@@ -41,6 +61,14 @@ export default function AnalyticsPage() {
     return accMap;
   }, {});
   const currencyEntries = Object.entries(spendByCurrency);
+  const vendorChart = pivotByCurrency(vendorQuery.data || [], "vendor", "total_spend");
+  const cumulativeChart = pivotByCurrency(monthlyQuery.data || [], "month", "cumulative_spend");
+  const colorOf = (cur: string, all: string[]) =>
+    CURRENCY_COLORS[all.indexOf(cur) % CURRENCY_COLORS.length];
+  const tooltipMoney = (value: unknown, name: unknown) => [
+    formatCurrency(Number(value), String(name)),
+    String(name),
+  ];
 
   return (
     <AppShell>
@@ -93,12 +121,21 @@ export default function AnalyticsPage() {
             <h2 className="text-sm font-semibold text-slate-800 mb-4">Top Vendors by Spend</h2>
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={vendorQuery.data || []}>
+                <BarChart data={vendorChart.data}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                   <XAxis dataKey="vendor" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  <Bar dataKey="total_spend" fill="#4f46e5" radius={[6, 6, 0, 0]} />
+                  <Tooltip formatter={tooltipMoney} />
+                  <Legend />
+                  {vendorChart.currencies.map((cur) => (
+                    <Bar
+                      key={cur}
+                      dataKey={cur}
+                      name={cur}
+                      fill={colorOf(cur, vendorChart.currencies)}
+                      radius={[6, 6, 0, 0]}
+                    />
+                  ))}
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -107,23 +144,26 @@ export default function AnalyticsPage() {
           {/* Monthly Spend */}
           <div className="bg-white border border-slate-200 rounded-xl p-5">
             <h2 className="text-sm font-semibold text-slate-800 mb-4">
-              Monthly &amp; Cumulative Spend
+              Cumulative Spend by Currency
             </h2>
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={monthlyQuery.data || []}>
+                <LineChart data={cumulativeChart.data}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  <Line type="monotone" dataKey="monthly_spend" stroke="#10b981" strokeWidth={2} />
-                  <Line
-                    type="monotone"
-                    dataKey="cumulative_spend"
-                    stroke="#6366f1"
-                    strokeWidth={2}
-                    strokeDasharray="4 4"
-                  />
+                  <Tooltip formatter={tooltipMoney} />
+                  <Legend />
+                  {cumulativeChart.currencies.map((cur) => (
+                    <Line
+                      key={cur}
+                      type="monotone"
+                      dataKey={cur}
+                      name={cur}
+                      stroke={colorOf(cur, cumulativeChart.currencies)}
+                      strokeWidth={2}
+                    />
+                  ))}
                 </LineChart>
               </ResponsiveContainer>
             </div>

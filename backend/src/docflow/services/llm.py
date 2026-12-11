@@ -92,6 +92,25 @@ class LLMProviderProtocol(Protocol):
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]: ...
 
 
+def message_text(content: Any) -> str:
+    """Plain text of a chat-model reply.
+
+    Newer Gemini models return a list of blocks (text plus thought signatures)
+    instead of a string; keep only the text parts.
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text", "")))
+        return "".join(parts).strip()
+    return str(content)
+
+
 def _parse_money(raw: str) -> float:
     cleaned = re.sub(r"[^0-9.\-]", "", raw.replace(",", ""))
     if not cleaned:
@@ -613,7 +632,7 @@ class LangChainLLMProvider:
             )
         )
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
-        content = str(getattr(resp, "content", resp))
+        content = message_text(getattr(resp, "content", resp))
         usage = getattr(resp, "usage_metadata", None) or {}
         tokens_in = int(usage.get("input_tokens", len(question.split()) + len(context.split())))
         tokens_out = int(usage.get("output_tokens", len(content.split())))
