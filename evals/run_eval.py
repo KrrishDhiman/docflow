@@ -91,6 +91,14 @@ def _fuzzy_match(a: str, b: str) -> bool:
     return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.85
 
 
+def _facts_in(expected: str | list[str], answer: str, *, amounts_only: bool = False) -> bool:
+    """True only if every expected fact appears; amounts_only ignores the "total CUR" label."""
+    facts = [expected] if isinstance(expected, str) else expected
+    if amounts_only:
+        facts = [fact.split()[-1] for fact in facts]
+    return all(fact.lower() in answer.lower() for fact in facts)
+
+
 def _num_match(a: float, b: float, tol: float = 0.05) -> bool:
     return abs(float(a) - float(b)) <= tol
 
@@ -387,7 +395,7 @@ async def evaluate_qa_and_rag(
             )
             if res.route == q["expected_route"]:
                 route_correct += 1
-            if str(q["expected_fact"]).lower() in res.answer.lower():
+            if _facts_in(q["expected_fact"], res.answer):
                 answer_correct += 1
             expected_doc_id = str(doc_map_by_rel[q["expected_document"]])
             if any(
@@ -404,7 +412,7 @@ async def evaluate_qa_and_rag(
                     question=q["question"],
                     force_route="vector_search",
                 )
-                if str(q["expected_fact"]).lower() in rag_forced.answer.lower():
+                if _facts_in(q["expected_fact"], rag_forced.answer, amounts_only=True):
                     sql_without_router_hits += 1
 
         # Clean up eval tenant

@@ -325,10 +325,12 @@ def generate_all(seed: int = 42) -> tuple[list[SampleRecord], list[dict[str, Any
     seeded_35 = train_invoices[:35]
 
     # Group totals per vendor across the 35 seeded invoices so multi-doc SQL sums are tested
-    vendor_totals: dict[str, float] = {}
+    # Kept per currency: amounts in different currencies are never added together.
+    vendor_totals: dict[str, dict[str, float]] = {}
     vendor_first_doc: dict[str, str] = {}
     for rec in seeded_35:
-        vendor_totals[rec.vendor] = round(vendor_totals.get(rec.vendor, 0.0) + rec.total, 2)
+        by_currency = vendor_totals.setdefault(rec.vendor, {})
+        by_currency[rec.currency] = round(by_currency.get(rec.currency, 0.0) + rec.total, 2)
         vendor_first_doc.setdefault(rec.vendor, rec.relative_path)
 
     multi_doc_vendors = [
@@ -342,7 +344,10 @@ def generate_all(seed: int = 42) -> tuple[list[SampleRecord], list[dict[str, Any
                 "id": f"qa_sql_{i:02d}",
                 "question": f"How much did we pay {vendor_name} in total?",
                 "expected_route": "sql",
-                "expected_fact": f"{vendor_totals[vendor_name]:.2f}",
+                "expected_fact": [
+                    f"total {cur} {amount:.2f}"
+                    for cur, amount in sorted(vendor_totals[vendor_name].items())
+                ],
                 "expected_document": vendor_first_doc[vendor_name],
                 "expected_page": 1,
             }
