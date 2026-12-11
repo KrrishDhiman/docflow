@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal, TypedDict
 
@@ -86,11 +87,14 @@ def _maybe_fail(node_name: str) -> None:
 
 
 def _check_tenant_budget_sync(tenant_id: uuid.UUID, settings: Settings) -> None:
+    now = datetime.now(UTC)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     with tenant_sync_session(tenant_id) as session:
         tenant = session.execute(select(Tenant).where(Tenant.id == tenant_id)).scalar_one()
         spent = session.execute(
             select(func.coalesce(func.sum(Extraction.cost_usd), 0)).where(
-                Extraction.tenant_id == tenant_id
+                Extraction.tenant_id == tenant_id,
+                Extraction.created_at >= month_start,
             )
         ).scalar_one()
         if Decimal(str(spent)) >= Decimal(str(tenant.monthly_budget_usd)):
