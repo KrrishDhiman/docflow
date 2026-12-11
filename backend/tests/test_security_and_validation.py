@@ -170,3 +170,51 @@ def test_sql_readonly_guardrails() -> None:
 
     assert classify_ask_route("How much did we pay Acme in March?") == "sql"
     assert classify_ask_route("Which invoice mentions industrial paint?") == "vector_search"
+
+
+def test_repair_does_not_overwrite_printed_discrepancy() -> None:
+    """A bill with one 200 line item and printed total 950 must stay 950 and go to needs_review."""
+    text = (
+        "Vendor: Northstar Logistics\n"
+        "Invoice Number: INV-9910\n"
+        "Invoice Date: 2026-04-01\n"
+        "Currency: USD\n"
+        "Freight Handling 1 $200.00 $200.00\n"
+        "Subtotal: $200.00\n"
+        "Tax: $0.00\n"
+        "Total: $950.00\n"
+    )
+    parsed = ParsedDocument(
+        pages=[ParsedPage(page_number=1, width=600, height=800, text=text)],
+        full_text=text,
+        page_count=1,
+        any_scanned=False,
+        ocr_used=False,
+    )
+    outcome = extract_invoice_plain(parsed)
+    assert outcome.payload.fields.line_items[0].amount == 200.0
+    assert outcome.payload.fields.subtotal == 200.0
+    assert outcome.payload.fields.total == 950.0
+    assert outcome.status == "needs_review"
+    assert len(outcome.validation_errors) >= 1
+
+    # Also without an explicit Subtotal line printed
+    text_no_sub = (
+        "Vendor: Northstar Logistics\n"
+        "Invoice Number: INV-9911\n"
+        "Invoice Date: 2026-04-01\n"
+        "Currency: USD\n"
+        "Freight Handling 1 $200.00 $200.00\n"
+        "Total: $950.00\n"
+    )
+    parsed2 = ParsedDocument(
+        pages=[ParsedPage(page_number=1, width=600, height=800, text=text_no_sub)],
+        full_text=text_no_sub,
+        page_count=1,
+        any_scanned=False,
+        ocr_used=False,
+    )
+    outcome2 = extract_invoice_plain(parsed2)
+    assert outcome2.payload.fields.total == 950.0
+    assert outcome2.status == "needs_review"
+    assert len(outcome2.validation_errors) >= 1

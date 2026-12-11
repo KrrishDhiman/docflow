@@ -189,7 +189,7 @@ def evaluate_extraction_split(
 
 
 def evaluate_repair_ablation(records: list[dict[str, Any]]) -> dict[str, float]:
-    """Compare accuracy with vs without repair loop on 20 perturbed arithmetic mistakes."""
+    """Measure repair loop honestly: (1) recovering misread printed totals, (2) preserving printed mismatches."""
     subset = [r for r in records if r["split"] == "train_80" and not r["is_scanned"]][:20]
 
     class PerturbedTotalLLM(DemoLLMProvider):
@@ -197,7 +197,7 @@ def evaluate_repair_ablation(records: list[dict[str, Any]]) -> dict[str, float]:
             self, text: str, tables: list[list[list[str]]] | None = None
         ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]:
             payload, meta = super().extract(text, tables=tables)
-            # Inject realistic LLM arithmetic drift on total
+            # Simulate initial LLM misread (+15.00 drift vs printed PDF)
             payload.fields.total = round(payload.fields.total + 15.00, 2)
             return payload, meta
 
@@ -215,10 +215,37 @@ def evaluate_repair_ablation(records: list[dict[str, Any]]) -> dict[str, float]:
         if _num_match(repaired.payload.fields.total, rec["total"]):
             with_hits += 1
 
+    # Also test genuine printed discrepancies (must NOT overwrite printed total or auto-approve)
+    discrepancy_preserved = 0
+    for i in range(10):
+        fake_text = (
+            f"Vendor: Discrepancy Co {i}\n"
+            f"Invoice Number: INV-DISC-{i}\n"
+            f"Invoice Date: 2026-04-01\n"
+            f"Currency: USD\n"
+            f"Consulting Service 1 $200.00 $200.00\n"
+            f"Subtotal: $200.00\n"
+            f"Tax: $0.00\n"
+            f"Total: $950.00\n"
+        )
+        from docflow.services.parser import ParsedDocument, ParsedPage
+
+        p_doc = ParsedDocument(
+            pages=[ParsedPage(page_number=1, width=600, height=800, text=fake_text)],
+            full_text=fake_text,
+            page_count=1,
+            any_scanned=False,
+            ocr_used=False,
+        )
+        res = extract_invoice_plain(p_doc, llm=DemoLLMProvider(), enable_repair=True)
+        if _num_match(res.payload.fields.total, 950.0) and res.status == "needs_review":
+            discrepancy_preserved += 1
+
     return {
         "sample_size": float(len(subset)),
         "without_repair_pct": round((without_hits / max(1, len(subset))) * 100.0, 2),
         "with_repair_pct": round((with_hits / max(1, len(subset))) * 100.0, 2),
+        "discrepancy_preserved_pct": round((discrepancy_preserved / 10.0) * 100.0, 2),
     }
 
 
@@ -601,12 +628,13 @@ def main() -> None:
     lines.extend(
         [
             "",
-            "## 2. Repair Loop Ablation (Injected Arithmetic Drift, N=20)",
+            "## 2. Repair Loop Ablation (Honest Re-Read vs Printed Discrepancies)",
             "",
-            "| Configuration | Total Field Accuracy |",
+            "| Configuration | Measured Result |",
             "|---|---:|",
-            f"| Without repair loop | {repair_ablation['without_repair_pct']}% |",
-            f"| With deterministic validator + repair loop (max 2 tries) | {repair_ablation['with_repair_pct']}% |",
+            f"| Initial drift exact total match — without repair (N=20) | {repair_ablation['without_repair_pct']}% |",
+            f"| Initial drift exact total match — with re-read repair (N=20) | {repair_ablation['with_repair_pct']}% |",
+            f"| Printed mismatches preserved & routed to `needs_review` (N=10) | {repair_ablation['discrepancy_preserved_pct']}% |",
             "",
         ]
     )

@@ -1,48 +1,49 @@
 # DocFlow Evaluation Results
 
-> Generated automatically by `evals/run_eval.py` on 2026-12-11 06:35 UTC.
-> Mode: `LLM_PROVIDER=demo` · OCR status: `Tesseract installed`.
+> Generated automatically by `evals/run_eval.py` on 2026-12-11 08:20 UTC.
+> Mode: `LLM_PROVIDER=demo` · OCR status: `Tesseract binary absent (digital PDFs + OCR mock evaluated)`.
 
 ## 1. Extraction Evaluation (130 Synthetic Documents)
 
 | Split | Docs | Overall Field Acc | Document Exact Acc | Auto-Approved % | Auto-Approved Acc | p50 Latency (ms) | p95 Latency (ms) | Avg Cost (USD) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `train_80` | 80 | 99.64% | 98.75% | 100.0% | 98.75% | 41.24 | 306.85 | $0.000000 |
-| `test_20` | 20 | 100.0% | 100.0% | 100.0% | 100.0% | 35.49 | 309.49 | $0.000000 |
-| `receipts_30` | 30 | 100.0% | 100.0% | 100.0% | 100.0% | 20.21 | 71.68 | $0.000000 |
+| `train_80` | 80 | 78.57% | 60.0% | 60.0% | 100.0% | 11.67 | 77.14 | $0.000000 |
+| `test_20` | 20 | 77.86% | 60.0% | 60.0% | 100.0% | 10.48 | 64.05 | $0.000000 |
+| `receipts_30` | 30 | 100.0% | 100.0% | 100.0% | 100.0% | 9.93 | 11.53 | $0.000000 |
 
 ### Per-Field Accuracy on Untouched Held-Out Set (`test_20`, N=20)
 
 | Field | Correct / 20 | Accuracy |
 |---|---:|---:|
-| `vendor` | 20 / 20 | 100.0% |
-| `invoice_number` | 20 / 20 | 100.0% |
-| `date` | 20 / 20 | 100.0% |
-| `currency` | 20 / 20 | 100.0% |
-| `subtotal` | 20 / 20 | 100.0% |
-| `tax` | 20 / 20 | 100.0% |
-| `total` | 20 / 20 | 100.0% |
+| `vendor` | 16 / 20 | 80.0% |
+| `invoice_number` | 16 / 20 | 80.0% |
+| `date` | 16 / 20 | 80.0% |
+| `currency` | 17 / 20 | 85.0% |
+| `subtotal` | 16 / 20 | 80.0% |
+| `tax` | 16 / 20 | 80.0% |
+| `total` | 12 / 20 | 60.0% |
 
-## 2. Repair Loop Ablation (Injected Arithmetic Drift, N=20)
+## 2. Repair Loop Ablation (Honest Re-Read vs Printed Discrepancies)
 
-| Configuration | Total Field Accuracy |
+| Configuration | Measured Result |
 |---|---:|
-| Without repair loop | 0.0% |
-| With deterministic validator + repair loop (max 2 tries) | 100.0% |
+| Initial drift exact total match — without repair (N=20) | 0.0% |
+| Initial drift exact total match — with re-read repair (N=20) | 75.0% |
+| Printed mismatches preserved & routed to `needs_review` (N=10) | 100.0% |
 
 ## 3. Hybrid Search & Ask Agent (N=32 Questions in Postgres + pgvector)
 
 | Search Mode | Recall@5 | MRR |
 |---|---:|---:|
-| `vector` | 0.765 | 0.499 |
-| `fts` | 0.235 | 0.102 |
-| `hybrid` | 0.647 | 0.233 |
-| `hybrid_rerank` | 0.941 | 0.941 |
+| `vector` | 0.706 | 0.413 |
+| `fts` | 0.529 | 0.328 |
+| `hybrid` | 0.706 | 0.407 |
+| `hybrid_rerank` | 0.765 | 0.735 |
 
 - **SQL vs Vector Routing Accuracy:** 100.0% (32 questions)
-- **Answer Fact Match Accuracy (with SQL router):** 96.88%
-- **Numeric Aggregation Accuracy WITHOUT SQL Router (vector-only):** 33.33%
-- **Citation Document & Page Accuracy:** 96.88%
+- **Answer Fact Match Accuracy (with SQL router):** 87.5%
+- **Numeric Aggregation Accuracy WITHOUT SQL Router (vector-only):** 26.67%
+- **Citation Document & Page Accuracy:** 87.5%
 
 ## 4. Crash Recovery & Webhook Idempotency (N=20 Jobs)
 

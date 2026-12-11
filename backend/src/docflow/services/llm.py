@@ -294,7 +294,7 @@ class DemoLLMProvider:
 
         def _find_amount(label_regex: str) -> float | None:
             m = re.search(
-                rf"(?:{label_regex})\s*[:\-]?\s*(?:USD|EUR|GBP|INR|CAD|AUD)?\s*[$€£₹]?\s*(\d[\d,]*\.\d{{2}})",
+                rf"\b(?:{label_regex})\b\s*[:\-]?\s*(?:USD|EUR|GBP|INR|CAD|AUD)?\s*[$€£₹]?\s*(\d[\d,]*\.\d{{2}})",
                 text,
                 re.I,
             )
@@ -304,16 +304,8 @@ class DemoLLMProvider:
         tax = _find_amount(r"(?:Sales\s+)?Tax(?:\s*\([^)]*\))?|VAT|GST")
         total = _find_amount(r"(?:Grand\s+|Amount\s+|Balance\s+)?Total(?:\s+Due)?")
 
-        if subtotal is None and line_items:
-            subtotal = round(sum(it.amount for it in line_items), 2)
-        if tax is None:
-            tax = 0.0
-        if total is None and subtotal is not None:
-            total = round(subtotal + tax, 2)
-        if subtotal is None and total is not None:
-            subtotal = round(max(0.0, total - tax), 2)
-
         subtotal_val = subtotal if subtotal is not None else 0.0
+        tax_val = tax if tax is not None else 0.0
         total_val = total if total is not None else 0.0
 
         confidences = {
@@ -322,7 +314,7 @@ class DemoLLMProvider:
             "date": 0.93 if re.match(r"^\d{4}-\d{2}-\d{2}$", date_str) else 0.42,
             "currency": 0.96 if currency else 0.50,
             "subtotal": 0.92 if subtotal is not None else 0.45,
-            "tax": 0.90,
+            "tax": 0.90 if tax is not None else 0.70,
             "total": 0.95 if total is not None else 0.40,
         }
 
@@ -333,7 +325,7 @@ class DemoLLMProvider:
                 date=date_str,
                 currency=currency,
                 subtotal=subtotal_val,
-                tax=tax,
+                tax=tax_val,
                 total=total_val,
                 line_items=line_items,
             ),
@@ -358,48 +350,24 @@ class DemoLLMProvider:
         errors: list[str],
         tables: list[list[list[str]]] | None = None,
     ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]:
+        """Re-read the document text without fabricating or overwriting printed numbers."""
         t0 = time.perf_counter()
         self.call_count += 1
         _, prompt_ver = load_prompt("repair_v1")
-        fields = previous.fields.model_copy(deep=True)
-        confidences = dict(previous.confidences)
 
-        # Re-normalize date and currency
-        if fields.date:
+        # Strictly re-read the printed document (never calculate totals to force validation)
+        reread_payload, _ = DemoLLMProvider.extract(self, text, tables=tables)
+        self.call_count -= 1  # count repair as a single call
+
+        fields = reread_payload.fields.model_copy(deep=True)
+        if not fields.date and previous.fields.date:
+            fields.date = _normalize_date_str(previous.fields.date)
+        elif fields.date:
             fields.date = _normalize_date_str(fields.date)
         if not fields.currency:
             fields.currency = _detect_currency(text)
 
-        # Reconcile line items & subtotal/total deterministically from extracted items
-        if fields.line_items:
-            repaired_items: list[LineItemSchema] = []
-            for item in fields.line_items:
-                amt = item.amount
-                if (
-                    item.quantity > 0
-                    and item.unit_price > 0
-                    and abs(item.quantity * item.unit_price - amt) > 0.02
-                ):
-                    amt = round(item.quantity * item.unit_price, 2)
-                repaired_items.append(
-                    LineItemSchema(
-                        description=item.description,
-                        quantity=item.quantity,
-                        unit_price=item.unit_price,
-                        amount=amt,
-                    )
-                )
-            fields.line_items = repaired_items
-            item_sum = round(sum(i.amount for i in repaired_items), 2)
-            if abs(item_sum - fields.subtotal) > 0.02:
-                fields.subtotal = item_sum
-
-        if abs((fields.subtotal + fields.tax) - fields.total) > 0.02:
-            fields.total = round(fields.subtotal + fields.tax, 2)
-
-        for key in ("subtotal", "total", "date", "currency"):
-            confidences[key] = max(confidences.get(key, 0.8), 0.88)
-
+        confidences = dict(reread_payload.confidences)
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
         return (
             ExtractionPayloadSchema(fields=fields, confidences=confidences),
