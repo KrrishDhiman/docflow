@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch, clearStoredTokens, getStoredTokens, setStoredTokens } from "@/lib/api";
 import type { MeResponse, TokenResponse } from "@/lib/types";
 
@@ -15,6 +16,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -65,16 +67,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const applyTokenResponse = useCallback(
     async (tokens: TokenResponse) => {
+      // Drop anything cached for the previous account before showing the new one.
+      queryClient.clear();
       setStoredTokens(tokens.access_token, tokens.refresh_token);
       await refreshMe();
     },
-    [refreshMe],
+    [refreshMe, queryClient],
   );
 
   const logout = useCallback(() => {
     clearStoredTokens();
+    queryClient.clear();
     setMe(null);
-  }, []);
+  }, [queryClient]);
 
   return (
     <AuthContext.Provider value={{ me, loading, refreshMe, applyTokenResponse, logout }}>
