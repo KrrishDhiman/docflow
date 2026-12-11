@@ -12,89 +12,100 @@ body {
 }
 
 /* ---------- Dark mode ----------
-   Tailwind 4 reads colours from CSS variables, so re-pointing them under
-   .dark restyles every existing class without editing each component.
-   Soft charcoal with slightly dimmed text (no pure black / pure white). */
+   True black with neutral (untinted) greys, white text and one orange accent.
+   Tailwind 4 reads colours from CSS variables, so re-pointing them under .dark
+   restyles every existing class without editing each component. The "indigo"
+   variables are re-pointed to the orange accent. */
 .dark {
   color-scheme: dark;
-  --bg: #11141a;
-  --fg: #dfe3ea;
+  --bg: #000000;
+  --fg: #ffffff;
 
-  --color-slate-50: #11141a;
-  --color-slate-100: #1c212a;
-  --color-slate-200: #2a303b;
-  --color-slate-300: #363d4a;
-  --color-slate-400: #6b7586;
-  --color-slate-500: #8b94a4;
-  --color-slate-600: #a3abb9;
-  --color-slate-700: #bcc3ce;
-  --color-slate-800: #cfd5de;
-  --color-slate-900: #dfe3ea;
+  --color-slate-50: #000000;
+  --color-slate-100: #141414;
+  --color-slate-200: #262626;
+  --color-slate-300: #3d3d3d;
+  --color-slate-400: #737373;
+  --color-slate-500: #a3a3a3;
+  --color-slate-600: #b8b8b8;
+  --color-slate-700: #d4d4d4;
+  --color-slate-800: #e8e8e8;
+  --color-slate-900: #ffffff;
+
+  /* accent: vermilion orange (replaces indigo) */
+  --color-indigo-50: rgb(255 106 43 / 0.13);
+  --color-indigo-100: rgb(255 106 43 / 0.2);
+  --color-indigo-200: rgb(255 106 43 / 0.38);
+  --color-indigo-300: #ffb08a;
+  --color-indigo-400: #ff8a57;
+  --color-indigo-500: #ff6a2b;
+  --color-indigo-600: #ff6a2b;
+  --color-indigo-700: #ff8a57;
 
   /* tinted status backgrounds and borders become translucent colour washes */
-  --color-emerald-50: rgb(52 211 153 / 0.1);
-  --color-emerald-100: rgb(52 211 153 / 0.16);
-  --color-emerald-200: rgb(52 211 153 / 0.28);
-  --color-red-50: rgb(248 113 113 / 0.1);
-  --color-red-100: rgb(248 113 113 / 0.16);
-  --color-red-200: rgb(248 113 113 / 0.28);
-  --color-rose-50: rgb(251 113 133 / 0.1);
-  --color-rose-100: rgb(251 113 133 / 0.16);
-  --color-rose-200: rgb(251 113 133 / 0.28);
-  --color-amber-50: rgb(251 191 36 / 0.09);
-  --color-amber-100: rgb(251 191 36 / 0.15);
-  --color-amber-200: rgb(251 191 36 / 0.26);
-  --color-indigo-50: rgb(129 140 248 / 0.12);
-  --color-indigo-100: rgb(129 140 248 / 0.18);
-  --color-indigo-200: rgb(129 140 248 / 0.3);
-  --color-blue-100: rgb(96 165 250 / 0.16);
+  --color-emerald-50: rgb(52 211 153 / 0.12);
+  --color-emerald-100: rgb(52 211 153 / 0.18);
+  --color-emerald-200: rgb(52 211 153 / 0.32);
+  --color-red-50: rgb(248 113 113 / 0.12);
+  --color-red-100: rgb(248 113 113 / 0.18);
+  --color-red-200: rgb(248 113 113 / 0.32);
+  --color-rose-50: rgb(251 113 133 / 0.12);
+  --color-rose-100: rgb(251 113 133 / 0.18);
+  --color-rose-200: rgb(251 113 133 / 0.32);
+  --color-amber-50: rgb(250 204 21 / 0.11);
+  --color-amber-100: rgb(250 204 21 / 0.17);
+  --color-amber-200: rgb(250 204 21 / 0.3);
+  --color-blue-100: rgb(96 165 250 / 0.18);
 }
 
-.dark .bg-white { background-color: #171b22; }
-.dark .bg-white\/95 { background-color: rgb(23 27 34 / 0.92); }
+.dark .bg-white { background-color: #0a0a0a; }
+.dark .bg-white\/95 { background-color: rgb(0 0 0 / 0.88); }
 
-/* dark buttons / code blocks that used slate-900 + white text */
-.dark .bg-slate-900 { background-color: #2b3240; }
-.dark .hover\:bg-slate-800:hover { background-color: #384152; }
-.dark .text-slate-100 { color: #dfe3ea; }
+/* white buttons / code blocks that used slate-900 + white text */
+.dark .bg-slate-900 { background-color: #ffffff; color: #000000; }
+.dark .hover\:bg-slate-800:hover { background-color: #d4d4d4; }
+.dark pre.bg-slate-900 {
+  background-color: #0a0a0a;
+  border: 1px solid #262626;
+  color: #e8e8e8;
+}
 
-/* solid accent buttons: a little calmer */
-.dark .bg-indigo-600 { background-color: #5457c9; }
+/* solid buttons: dark text on bright fills keeps contrast high */
+.dark .bg-indigo-600,
 .dark .bg-indigo-700,
-.dark .hover\:bg-indigo-700:hover { background-color: #4a4db8; }
-.dark .bg-emerald-600 { background-color: #1f9170; }
+.dark .hover\:bg-indigo-700:hover { color: #000000; }
+.dark .bg-emerald-600 { background-color: #22c58b; color: #000000; }
 .dark .bg-emerald-700,
-.dark .hover\:bg-emerald-700:hover { background-color: #1a7c60; }
+.dark .hover\:bg-emerald-700:hover { background-color: #4ade9f; color: #000000; }
 
 /* coloured text needs lighter shades on a dark background */
-.dark .text-red-600 { color: #f28b8b; }
-.dark .text-red-700 { color: #f4a0a0; }
-.dark .text-red-800 { color: #f6b5b5; }
-.dark .text-rose-600 { color: #f58fa0; }
-.dark .text-rose-700 { color: #f7a3b1; }
-.dark .text-rose-800 { color: #f9b8c2; }
-.dark .text-emerald-600 { color: #5fd3a0; }
-.dark .text-emerald-700 { color: #7ddfb4; }
-.dark .text-emerald-800 { color: #9ae6c4; }
-.dark .text-emerald-900 { color: #b4ecd2; }
-.dark .text-indigo-500 { color: #a3adf7; }
-.dark .text-indigo-600 { color: #a3adf7; }
-.dark .text-indigo-700 { color: #b6bffa; }
-.dark .text-amber-600 { color: #e2b762; }
-.dark .text-amber-700 { color: #e9c47f; }
-.dark .text-amber-800 { color: #f0d29e; }
-.dark .text-amber-900 { color: #f5dfb8; }
+.dark .text-red-600 { color: #ff8a8a; }
+.dark .text-red-700 { color: #ffa0a0; }
+.dark .text-red-800 { color: #ffb8b8; }
+.dark .text-rose-600 { color: #ff93a5; }
+.dark .text-rose-700 { color: #ffa8b6; }
+.dark .text-rose-800 { color: #ffbdc8; }
+.dark .text-emerald-600 { color: #4ade9f; }
+.dark .text-emerald-700 { color: #6ee7b0; }
+.dark .text-emerald-800 { color: #8df0c4; }
+.dark .text-emerald-900 { color: #b0f5d6; }
+.dark .text-amber-600 { color: #facc15; }
+.dark .text-amber-700 { color: #fcd635; }
+.dark .text-amber-800 { color: #fde047; }
+.dark .text-amber-900 { color: #fef08a; }
 .dark .text-blue-700 { color: #93c5fd; }
 
 /* charts (recharts draws SVG with fixed colours) */
-.dark .recharts-cartesian-grid line { stroke: #2a303b; }
+.dark .recharts-cartesian-grid line { stroke: #262626; }
 .dark .recharts-cartesian-axis-line,
-.dark .recharts-cartesian-axis-tick-line { stroke: #3a4250; }
+.dark .recharts-cartesian-axis-tick-line { stroke: #3d3d3d; }
 .dark .recharts-cartesian-axis-tick-value,
-.dark .recharts-legend-item-text { fill: #8b94a4; color: #a3abb9 !important; }
+.dark .recharts-legend-item-text { fill: #a3a3a3; color: #b8b8b8 !important; }
 .dark .recharts-default-tooltip {
-  background-color: #171b22 !important;
-  border-color: #2a303b !important;
+  background-color: #0a0a0a !important;
+  border-color: #262626 !important;
 }
-.dark .recharts-tooltip-cursor { fill: rgb(255 255 255 / 0.04); }
-.dark .recharts-bar-rectangle path { fill: #6a6dd0; }
+.dark .recharts-tooltip-cursor { fill: rgb(255 255 255 / 0.05); }
+.dark [fill="#4f46e5"] { fill: #ff6a2b; }
+.dark [stroke="#6366f1"] { stroke: #ff6a2b; }
+.dark [fill="#6366f1"] { fill: #ff6a2b; }
