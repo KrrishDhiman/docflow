@@ -152,7 +152,7 @@ def process_document_task(
                     job.attempts += 1
                     job.celery_task_id = self.request.id
 
-        # If this job was already started before a crash/retry, preserve checkpoints instead of wiping them.
+        # Preserve checkpoints on retries/redelivery instead of wiping them.
         effective_force_reprocess = bool(force_reprocess and retries == 0 and prior_attempts == 0)
 
         outcome = run_document_pipeline(
