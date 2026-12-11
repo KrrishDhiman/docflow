@@ -41,7 +41,7 @@ from docflow.schemas.extraction import ClassificationSchema, ExtractionPayloadSc
 from docflow.services.ask import answer_workspace_question
 from docflow.services.embeddings import LocalHashEmbedder
 from docflow.services.extractor import extract_invoice_plain
-from docflow.services.llm import DemoLLMProvider
+from docflow.services.llm import DemoLLMProvider, get_llm_provider
 from docflow.services.parser import build_chunks, parse_document_bytes, tesseract_available
 from docflow.services.search import hybrid_search
 from docflow.services.storage import StorageProtocol
@@ -133,7 +133,7 @@ def evaluate_extraction_split(
     latencies: list[float] = []
     costs: list[float] = []
 
-    llm = DemoLLMProvider()
+    llm = get_llm_provider()
     for rec in subset:
         pdf_bytes = (DATA_DIR / rec["relative_path"]).read_bytes()
         t0 = time.perf_counter()
@@ -628,7 +628,7 @@ def main() -> None:
     lines.extend(
         [
             "",
-            "## 2. Repair Loop Ablation (Honest Re-Read vs Printed Discrepancies)",
+            "## 2. Repair Loop Ablation (always the demo reader, with injected errors)",
             "",
             "| Configuration | Measured Result |",
             "|---|---:|",
