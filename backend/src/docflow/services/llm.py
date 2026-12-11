@@ -19,6 +19,7 @@ from docflow.schemas.extraction import (
     ExtractionPayloadSchema,
     LineItemSchema,
     LLMCallMeta,
+    StructuredExtractionPayloadSchema,
 )
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
@@ -26,8 +27,11 @@ PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),
+    "claude-sonnet-4-5": (3.00, 15.00),
     "claude-3-5-sonnet-latest": (3.00, 15.00),
     "claude-3-5-haiku-latest": (0.80, 4.00),
+    "gemini-3.8-flash": (0.15, 0.60),
+    "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.0-flash": (0.10, 0.40),
     "demo-heuristic-v1": (0.0, 0.0),
 }
@@ -445,16 +449,50 @@ class LangChainLLMProvider:
             from langchain_google_genai import ChatGoogleGenerativeAI
 
             model_name = self._settings.gemini_extract_model
-            return (
-                ChatGoogleGenerativeAI(
-                    model=model_name,
-                    google_api_key=self._settings.google_api_key,
-                    temperature=0,
-                    timeout=timeout,
-                ),
-                model_name,
-            )
+            kwargs: dict[str, Any] = {
+                "model": model_name,
+                "google_api_key": self._settings.google_api_key,
+                "timeout": timeout,
+            }
+            if not model_name.startswith("gemini-3"):
+                kwargs["temperature"] = 0
+            return ChatGoogleGenerativeAI(**kwargs), model_name
         raise ValueError(f"Unsupported external LLM provider: {self._provider}")
+
+    @staticmethod
+    def _is_retryable_rate_limit(exc: Exception) -> float | None:
+        """Return wait seconds if exc is a transient 429/503 rate-limit or unavailable error."""
+        msg = str(exc).lower()
+        retryable = any(
+            marker in msg
+            for marker in (
+                "429",
+                "resource_exhausted",
+                "rate limit",
+                "rate_limit",
+                "too many requests",
+                "quota",
+                "503",
+                "unavailable",
+            )
+        )
+        if not retryable:
+            return None
+        match = re.search(r"retry\s*(?:in|after)\s*([0-9]+(?:\.[0-9]+)?)\s*s", msg)
+        if match:
+            return min(60.0, max(1.0, float(match.group(1))))
+        return 0.0
+
+    def _invoke_with_retry(self, fn: Any, max_attempts: int = 5) -> Any:
+        for attempt in range(max_attempts):
+            try:
+                return fn()
+            except Exception as exc:
+                hint_wait = self._is_retryable_rate_limit(exc)
+                if hint_wait is None or attempt == max_attempts - 1:
+                    raise
+                delay = hint_wait if hint_wait > 0 else min(60.0, 2.0 * (2**attempt))
+                time.sleep(delay)
 
     def _invoke_structured(
         self,
@@ -468,11 +506,13 @@ class LangChainLLMProvider:
         model, model_name = self._build_chat_model(heavy=heavy)
         structured = model.with_structured_output(schema, include_raw=True)
         t0 = time.perf_counter()
-        result = structured.invoke(
-            [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=user_content),
-            ]
+        result = self._invoke_with_retry(
+            lambda: structured.invoke(
+                [
+                    SystemMessage(content=system_prompt),
+                    HumanMessage(content=user_content),
+                ]
+            )
         )
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
         parsed = result["parsed"] if isinstance(result, dict) and "parsed" in result else result
@@ -513,13 +553,20 @@ class LangChainLLMProvider:
             f"<DOCUMENT_TEXT>\n{text[:24000]}\n</DOCUMENT_TEXT>\n<TABLES>\n{table_json}\n</TABLES>"
         )
         parsed, meta = self._invoke_structured(
-            schema=ExtractionPayloadSchema,
+            schema=StructuredExtractionPayloadSchema,
             system_prompt=prompt,
             user_content=user_msg,
             prompt_version=version,
             heavy=True,
         )
-        return cast(ExtractionPayloadSchema, parsed), meta
+        strict_payload = cast(StructuredExtractionPayloadSchema, parsed)
+        return (
+            ExtractionPayloadSchema(
+                fields=strict_payload.fields,
+                confidences=strict_payload.confidences.model_dump(),
+            ),
+            meta,
+        )
 
     def repair(
         self,
@@ -535,23 +582,32 @@ class LangChainLLMProvider:
         )
         user_msg = f"<DOCUMENT_TEXT>\n{text[:24000]}\n</DOCUMENT_TEXT>"
         parsed, meta = self._invoke_structured(
-            schema=ExtractionPayloadSchema,
+            schema=StructuredExtractionPayloadSchema,
             system_prompt=prompt,
             user_content=user_msg,
             prompt_version=version,
             heavy=True,
         )
-        return cast(ExtractionPayloadSchema, parsed), meta
+        strict_payload = cast(StructuredExtractionPayloadSchema, parsed)
+        return (
+            ExtractionPayloadSchema(
+                fields=strict_payload.fields,
+                confidences=strict_payload.confidences.model_dump(),
+            ),
+            meta,
+        )
 
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]:
         prompt, version = load_prompt("ask_v1")
         model, model_name = self._build_chat_model(heavy=False)
         t0 = time.perf_counter()
-        resp = model.invoke(
-            [
-                SystemMessage(content=prompt),
-                HumanMessage(content=f"Question: {question}\n\nEvidence:\n{context[:16000]}"),
-            ]
+        resp = self._invoke_with_retry(
+            lambda: model.invoke(
+                [
+                    SystemMessage(content=prompt),
+                    HumanMessage(content=f"Question: {question}\n\nEvidence:\n{context[:16000]}"),
+                ]
+            )
         )
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
         content = str(getattr(resp, "content", resp))
@@ -578,16 +634,22 @@ def set_llm_override(provider: LLMProviderProtocol | None) -> None:
 
 
 def get_llm_provider(settings: Settings | None = None) -> LLMProviderProtocol:
-    """Return configured LLM provider (or test override)."""
+    """Return configured LLM provider (or test override); fail loudly if API key is missing."""
     if _llm_override is not None:
         return _llm_override
     cfg = settings or get_settings()
     if cfg.llm_provider == "demo":
         return DemoLLMProvider()
-    if cfg.llm_provider == "openai" and not cfg.openai_api_key:
-        return DemoLLMProvider()
-    if cfg.llm_provider == "anthropic" and not cfg.anthropic_api_key:
-        return DemoLLMProvider()
-    if cfg.llm_provider == "gemini" and not cfg.google_api_key:
-        return DemoLLMProvider()
-    return LangChainLLMProvider(cfg)
+    if cfg.llm_provider == "openai":
+        if not cfg.openai_api_key:
+            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+        return LangChainLLMProvider(cfg)
+    if cfg.llm_provider == "anthropic":
+        if not cfg.anthropic_api_key:
+            raise ValueError("ANTHROPIC_API_KEY is required when LLM_PROVIDER=anthropic")
+        return LangChainLLMProvider(cfg)
+    if cfg.llm_provider == "gemini":
+        if not cfg.google_api_key:
+            raise ValueError("GOOGLE_API_KEY is required when LLM_PROVIDER=gemini")
+        return LangChainLLMProvider(cfg)
+    raise ValueError(f"Unsupported LLM_PROVIDER: {cfg.llm_provider}")
