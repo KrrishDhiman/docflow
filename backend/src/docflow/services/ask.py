@@ -117,13 +117,22 @@ async def sql_query_extractions(
     tenant_id: uuid.UUID,
     question: str,
 ) -> tuple[str, list[dict[str, Any]], list[AskCitation]]:
-    """Run read-only tenant-scoped SQL over approved/reviewed extractions."""
+    """Run read-only tenant-scoped SQL over latest approved extractions per document."""
     vendors_res = await session.execute(
         text(
             """
+            WITH latest_extractions AS (
+                SELECT DISTINCT ON (document_id)
+                    document_id,
+                    status,
+                    fields
+                FROM extractions
+                WHERE tenant_id = :tid
+                ORDER BY document_id, version DESC
+            )
             SELECT DISTINCT fields->>'vendor' AS vendor
-            FROM extractions
-            WHERE tenant_id = :tid AND status IN ('approved', 'needs_review')
+            FROM latest_extractions
+            WHERE status = 'approved'
               AND coalesce(fields->>'vendor', '') <> ''
             """
         ),
@@ -133,10 +142,7 @@ async def sql_query_extractions(
     vendor_hint = _extract_vendor_hint(question, known_vendors)
     month_num = _extract_month_filter(question)
 
-    where_clauses = [
-        "e.tenant_id = :tid",
-        "e.status IN ('approved', 'needs_review')",
-    ]
+    where_clauses = ["e.status = 'approved'"]
     params: dict[str, Any] = {"tid": str(tenant_id)}
 
     if vendor_hint:
@@ -147,40 +153,61 @@ async def sql_query_extractions(
         params["month_num"] = month_num
 
     where_sql = " AND ".join(where_clauses)
+    latest_cte = """
+        WITH latest_extractions AS (
+            SELECT DISTINCT ON (ex.document_id)
+                ex.document_id,
+                ex.status,
+                ex.fields,
+                ex.field_bboxes,
+                UPPER(COALESCE(NULLIF(TRIM(ex.fields->>'currency'), ''), 'USD')) AS currency
+            FROM extractions ex
+            WHERE ex.tenant_id = :tid
+            ORDER BY ex.document_id, ex.version DESC
+        )
+    """
     is_count = bool(re.search(r"\b(how many|count)\b", question, re.I))
     is_top = bool(re.search(r"\b(top|by vendor|highest|breakdown)\b", question, re.I))
 
     if is_top:
         sql = f"""
+            {latest_cte}
             SELECT
                 coalesce(e.fields->>'vendor', 'Unknown') AS vendor,
+                e.currency,
                 COUNT(*) AS invoice_count,
                 ROUND(COALESCE(SUM((e.fields->>'total')::numeric), 0), 2) AS total_spend
-            FROM extractions e
+            FROM latest_extractions e
             WHERE {where_sql}
-            GROUP BY 1
-            ORDER BY total_spend DESC
+            GROUP BY 1, 2
+            ORDER BY e.currency ASC, total_spend DESC
             LIMIT 10
         """
     elif is_count:
         sql = f"""
+            {latest_cte}
             SELECT
+                e.currency,
                 COUNT(*) AS invoice_count,
                 ROUND(COALESCE(SUM((e.fields->>'total')::numeric), 0), 2) AS total_spend
-            FROM extractions e
+            FROM latest_extractions e
             WHERE {where_sql}
+            GROUP BY 1
+            ORDER BY e.currency ASC
         """
     else:
         sql = f"""
+            {latest_cte}
             SELECT
                 coalesce(e.fields->>'vendor', 'All Vendors') AS vendor,
+                e.currency,
                 COUNT(*) AS invoice_count,
                 ROUND(COALESCE(SUM((e.fields->>'total')::numeric), 0), 2) AS total_spend,
                 ROUND(COALESCE(AVG((e.fields->>'total')::numeric), 0), 2) AS avg_total
-            FROM extractions e
+            FROM latest_extractions e
             WHERE {where_sql}
-            GROUP BY 1
-            ORDER BY total_spend DESC
+            GROUP BY 1, 2
+            ORDER BY e.currency ASC, total_spend DESC
             LIMIT 10
         """
 
@@ -194,18 +221,20 @@ async def sql_query_extractions(
     # Fetch matching source documents for citations
     cite_sql = validate_readonly_sql(
         f"""
-        SELECT DISTINCT ON (d.id)
+        {latest_cte}
+        SELECT
             d.id AS document_id,
             d.filename,
             e.fields->>'vendor' AS vendor,
             e.fields->>'invoice_number' AS invoice_number,
             e.fields->>'date' AS date,
+            e.currency,
             e.fields->>'total' AS total,
             e.field_bboxes
-        FROM extractions e
+        FROM latest_extractions e
         JOIN documents d ON d.id = e.document_id
         WHERE {where_sql}
-        ORDER BY d.id, e.version DESC
+        ORDER BY d.id
         LIMIT 8
         """
     )
@@ -223,7 +252,7 @@ async def sql_query_extractions(
                 bbox=dict(total_box),
                 quote=(
                     f"{m['vendor']} ({m['invoice_number'] or 'N/A'}) on {m['date'] or 'N/A'}: "
-                    f"total {m['total']}"
+                    f"{m['currency']} {m['total']}"
                 ),
             )
         )
@@ -253,15 +282,16 @@ async def answer_workspace_question(
 
         lines = []
         for row in sql_rows:
+            cur = row.get("currency", "USD")
             if "vendor" in row:
                 lines.append(
-                    f"{row['vendor']}: {row.get('invoice_count', 0)} invoice(s), "
-                    f"total {row.get('total_spend', 0):.2f}"
+                    f"{row['vendor']} ({cur}): {row.get('invoice_count', 0)} invoice(s), "
+                    f"total {cur} {row.get('total_spend', 0):.2f}"
                 )
             else:
                 lines.append(
-                    f"{row.get('invoice_count', 0)} invoice(s), "
-                    f"total spend {row.get('total_spend', 0):.2f}"
+                    f"{cur}: {row.get('invoice_count', 0)} invoice(s), "
+                    f"total spend {cur} {row.get('total_spend', 0):.2f}"
                 )
         summary = "SQL aggregation result:\n" + "\n".join(f"- {ln}" for ln in lines)
         if citations:

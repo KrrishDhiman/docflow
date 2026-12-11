@@ -117,6 +117,7 @@ export interface Citation {
 
 export interface VendorSpendItem {
   vendor: string;
+  currency: string;
   invoice_count: number;
   total_spend: number;
   spend_share_pct: number;
@@ -125,6 +126,7 @@ export interface VendorSpendItem {
 
 export interface MonthlySpendItem {
   month: string;
+  currency: string;
   invoice_count: number;
   monthly_spend: number;
   cumulative_spend: number;

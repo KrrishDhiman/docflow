@@ -35,7 +35,12 @@ export default function AnalyticsPage() {
   });
 
   const acc = accuracyQuery.data;
-  const totalSpend = (vendorQuery.data || []).reduce((sum, v) => sum + v.total_spend, 0);
+  const spendByCurrency = (vendorQuery.data || []).reduce<Record<string, number>>((accMap, item) => {
+    const cur = item.currency || "USD";
+    accMap[cur] = (accMap[cur] || 0) + item.total_spend;
+    return accMap;
+  }, {});
+  const currencyEntries = Object.entries(spendByCurrency);
 
   return (
     <AppShell>
@@ -52,8 +57,14 @@ export default function AnalyticsPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <div className="text-xs text-slate-500">Approved Spend</div>
-            <div className="text-2xl font-semibold text-slate-900 mt-1">
-              {formatCurrency(totalSpend)}
+            <div className="text-xl font-semibold text-slate-900 mt-1 space-y-0.5">
+              {currencyEntries.length > 0 ? (
+                currencyEntries.map(([cur, amt]) => (
+                  <div key={cur}>{formatCurrency(amt, cur)}</div>
+                ))
+              ) : (
+                <div>{formatCurrency(0)}</div>
+              )}
             </div>
           </div>
           <div className="bg-white border border-slate-200 rounded-xl p-4">
