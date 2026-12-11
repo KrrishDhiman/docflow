@@ -10,3 +10,91 @@ body {
   color: var(--fg);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+
+/* ---------- Dark mode ----------
+   Tailwind 4 reads colours from CSS variables, so re-pointing them under
+   .dark restyles every existing class without editing each component.
+   Soft charcoal with slightly dimmed text (no pure black / pure white). */
+.dark {
+  color-scheme: dark;
+  --bg: #11141a;
+  --fg: #dfe3ea;
+
+  --color-slate-50: #11141a;
+  --color-slate-100: #1c212a;
+  --color-slate-200: #2a303b;
+  --color-slate-300: #363d4a;
+  --color-slate-400: #6b7586;
+  --color-slate-500: #8b94a4;
+  --color-slate-600: #a3abb9;
+  --color-slate-700: #bcc3ce;
+  --color-slate-800: #cfd5de;
+  --color-slate-900: #dfe3ea;
+
+  /* tinted status backgrounds and borders become translucent colour washes */
+  --color-emerald-50: rgb(52 211 153 / 0.1);
+  --color-emerald-100: rgb(52 211 153 / 0.16);
+  --color-emerald-200: rgb(52 211 153 / 0.28);
+  --color-red-50: rgb(248 113 113 / 0.1);
+  --color-red-100: rgb(248 113 113 / 0.16);
+  --color-red-200: rgb(248 113 113 / 0.28);
+  --color-rose-50: rgb(251 113 133 / 0.1);
+  --color-rose-100: rgb(251 113 133 / 0.16);
+  --color-rose-200: rgb(251 113 133 / 0.28);
+  --color-amber-50: rgb(251 191 36 / 0.09);
+  --color-amber-100: rgb(251 191 36 / 0.15);
+  --color-amber-200: rgb(251 191 36 / 0.26);
+  --color-indigo-50: rgb(129 140 248 / 0.12);
+  --color-indigo-100: rgb(129 140 248 / 0.18);
+  --color-indigo-200: rgb(129 140 248 / 0.3);
+  --color-blue-100: rgb(96 165 250 / 0.16);
+}
+
+.dark .bg-white { background-color: #171b22; }
+.dark .bg-white\/95 { background-color: rgb(23 27 34 / 0.92); }
+
+/* dark buttons / code blocks that used slate-900 + white text */
+.dark .bg-slate-900 { background-color: #2b3240; }
+.dark .hover\:bg-slate-800:hover { background-color: #384152; }
+.dark .text-slate-100 { color: #dfe3ea; }
+
+/* solid accent buttons: a little calmer */
+.dark .bg-indigo-600 { background-color: #5457c9; }
+.dark .bg-indigo-700,
+.dark .hover\:bg-indigo-700:hover { background-color: #4a4db8; }
+.dark .bg-emerald-600 { background-color: #1f9170; }
+.dark .bg-emerald-700,
+.dark .hover\:bg-emerald-700:hover { background-color: #1a7c60; }
+
+/* coloured text needs lighter shades on a dark background */
+.dark .text-red-600 { color: #f28b8b; }
+.dark .text-red-700 { color: #f4a0a0; }
+.dark .text-red-800 { color: #f6b5b5; }
+.dark .text-rose-600 { color: #f58fa0; }
+.dark .text-rose-700 { color: #f7a3b1; }
+.dark .text-rose-800 { color: #f9b8c2; }
+.dark .text-emerald-600 { color: #5fd3a0; }
+.dark .text-emerald-700 { color: #7ddfb4; }
+.dark .text-emerald-800 { color: #9ae6c4; }
+.dark .text-emerald-900 { color: #b4ecd2; }
+.dark .text-indigo-500 { color: #a3adf7; }
+.dark .text-indigo-600 { color: #a3adf7; }
+.dark .text-indigo-700 { color: #b6bffa; }
+.dark .text-amber-600 { color: #e2b762; }
+.dark .text-amber-700 { color: #e9c47f; }
+.dark .text-amber-800 { color: #f0d29e; }
+.dark .text-amber-900 { color: #f5dfb8; }
+.dark .text-blue-700 { color: #93c5fd; }
+
+/* charts (recharts draws SVG with fixed colours) */
+.dark .recharts-cartesian-grid line { stroke: #2a303b; }
+.dark .recharts-cartesian-axis-line,
+.dark .recharts-cartesian-axis-tick-line { stroke: #3a4250; }
+.dark .recharts-cartesian-axis-tick-value,
+.dark .recharts-legend-item-text { fill: #8b94a4; color: #a3abb9 !important; }
+.dark .recharts-default-tooltip {
+  background-color: #171b22 !important;
+  border-color: #2a303b !important;
+}
+.dark .recharts-tooltip-cursor { fill: rgb(255 255 255 / 0.04); }
+.dark .recharts-bar-rectangle path { fill: #6a6dd0; }

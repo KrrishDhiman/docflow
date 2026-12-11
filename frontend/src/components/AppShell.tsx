@@ -2,6 +2,7 @@
 
 import React, { useEffect } from "react";
 import Link from "next/link";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
@@ -85,6 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             </div>
             <span className="hidden md:inline text-slate-500">{me.user?.email}</span>
+            <ThemeToggle />
             <button
               type="button"
               onClick={() => {

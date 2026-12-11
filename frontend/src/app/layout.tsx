@@ -14,7 +14,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Applies the saved theme before first paint so there is no white flash.
+            With nothing saved yet, the default is dark. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var t=localStorage.getItem('docflow_theme');if(t!=='light')document.documentElement.classList.add('dark')}catch(e){document.documentElement.classList.add('dark')}",
+          }}
+        />
+      </head>
       <body className="min-h-screen antialiased bg-slate-50 text-slate-900">
         <Providers>{children}</Providers>
       </body>
