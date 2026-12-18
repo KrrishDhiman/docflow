@@ -13,6 +13,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
 from docflow.core.config import Settings, get_settings
+from docflow.schemas.ask import AskToolChoice
 from docflow.schemas.extraction import (
     ClassificationSchema,
     ExtractionFieldsSchema,
@@ -90,6 +91,10 @@ class LLMProviderProtocol(Protocol):
     ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]: ...
 
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]: ...
+
+    def choose_tool(self, question: str) -> AskToolChoice | None:
+        """Pick the Ask tool for a question; None means "not supported, use keyword routing"."""
+        ...
 
 
 def message_text(content: Any) -> str:
@@ -407,6 +412,9 @@ class DemoLLMProvider:
             ),
         )
 
+    def choose_tool(self, question: str) -> AskToolChoice | None:
+        return None
+
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]:
         t0 = time.perf_counter()
         self.call_count += 1
@@ -619,8 +627,20 @@ class LangChainLLMProvider:
             meta,
         )
 
+    def choose_tool(self, question: str) -> AskToolChoice | None:
+        prompt, version = load_prompt("ask_tool_v1")
+        prompt = prompt.replace("{today}", datetime.now().strftime("%Y-%m-%d"))
+        parsed, _ = self._invoke_structured(
+            schema=AskToolChoice,
+            system_prompt=prompt,
+            user_content=question[:1000],
+            prompt_version=version,
+            heavy=False,
+        )
+        return cast(AskToolChoice, parsed) if parsed is not None else None
+
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]:
-        prompt, version = load_prompt("ask_v1")
+        prompt, version = load_prompt("ask_v2")
         model, model_name = self._build_chat_model(heavy=False)
         t0 = time.perf_counter()
         resp = self._invoke_with_retry(
