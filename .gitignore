@@ -36,3 +36,6 @@ test-results/
 Thumbs.db
 .vscode/
 .idea/
+
+# Real public datasets (download with evals/prepare_real.py)
+evals/data/real_50/
