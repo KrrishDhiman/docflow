@@ -24,6 +24,7 @@ from docflow.schemas.extraction import ExtractionPayloadSchema
 from docflow.services.embeddings import EmbeddingProviderProtocol, get_embedding_provider
 from docflow.services.extractor import (
     calibrate_confidences,
+    normalize_payload,
     should_auto_approve,
     validate_extraction,
 )
@@ -231,7 +232,7 @@ def build_docflow_graph(
         steps = list(state.get("completed_steps", []))
         steps.append("extract")
         return {
-            "extraction_payload": payload.model_dump(),
+            "extraction_payload": normalize_payload(payload).model_dump(),
             "model": meta.model,
             "prompt_version": meta.prompt_version,
             "tokens_in": state.get("tokens_in", 0) + meta.tokens_in,
@@ -274,7 +275,7 @@ def build_docflow_graph(
         steps = list(state.get("completed_steps", []))
         steps.append("repair")
         return {
-            "extraction_payload": repaired.model_dump(),
+            "extraction_payload": normalize_payload(repaired).model_dump(),
             "repair_attempts": state.get("repair_attempts", 0) + 1,
             "tokens_in": state.get("tokens_in", 0) + meta.tokens_in,
             "tokens_out": state.get("tokens_out", 0) + meta.tokens_out,

@@ -236,3 +236,63 @@ def test_message_text_drops_gemini_thought_signature_blocks() -> None:
     ]
     assert message_text(blocks) == "Your total is USD 99.00."
     assert message_text("plain") == "plain"
+
+
+def _payload(**over: object) -> ExtractionPayloadSchema:
+    base: dict[str, object] = {
+        "vendor": "Acme Sdn Bhd",
+        "invoice_number": "INV-1",
+        "date": "2018-03-20",
+        "currency": "MYR",
+        "subtotal": 10.0,
+        "tax": 0.0,
+        "total": 10.0,
+    }
+    base.update(over)
+    return ExtractionPayloadSchema(fields=ExtractionFieldsSchema(**base), confidences={})  # type: ignore[arg-type]
+
+
+def test_any_iso_currency_is_valid_and_aliases_are_mapped() -> None:
+    from docflow.services.extractor import normalize_currency, normalize_payload
+
+    assert validate_extraction(_payload(currency="MYR")) == []
+    assert validate_extraction(_payload(currency="RM")) == []
+    assert normalize_currency("rm") == "MYR" and normalize_currency("Rp") == "IDR"
+    assert normalize_payload(_payload(currency="RM")).fields.currency == "MYR"
+    assert any("unknown currency" in e for e in validate_extraction(_payload(currency="XYZ")))
+    assert any("unknown currency" in e for e in validate_extraction(_payload(currency="")))
+
+
+def test_rounding_is_tolerated_but_real_mismatches_are_not() -> None:
+    assert validate_extraction(_payload(subtotal=10.0, tax=0.0, total=10.40)) == []  # rounding
+    big = _payload(currency="IDR", subtotal=60000.0, tax=0.0, total=60500.0)
+    assert validate_extraction(big) == []  # within 1%
+    bad = validate_extraction(_payload(subtotal=10.0, tax=0.0, total=12.0))
+    assert any("does not equal total" in e for e in bad)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected"),
+    [
+        ("vendor", "Unknown", "vendor is empty"),
+        ("invoice_number", "N/A", "invoice_number is empty"),
+        ("date", "1970-01-01", "date is empty"),
+        ("date", "N/A", "date is empty"),
+        ("total", 0.0, "total is zero or missing"),
+    ],
+)
+def test_placeholder_values_are_errors(field: str, value: object, expected: str) -> None:
+    kwargs: dict[str, object] = {field: value}
+    if field == "total":
+        kwargs.update(subtotal=0.0)
+    assert expected in validate_extraction(_payload(**kwargs))
+
+
+def test_future_dates_are_rejected_but_today_is_fine() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    today = datetime.now(UTC).date().isoformat()
+    tomorrow_plus = (datetime.now(UTC) + timedelta(days=3)).date().isoformat()
+    assert validate_extraction(_payload(date=today)) == []
+    assert any("in the future" in e for e in validate_extraction(_payload(date=tomorrow_plus)))
+    assert any("in the future" in e for e in validate_extraction(_payload(date="2078-02-09")))
