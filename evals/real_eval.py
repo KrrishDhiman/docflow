@@ -85,6 +85,7 @@ def run(rpm: float, limit: int | None) -> list[dict[str, Any]]:
                     got={k: got.get(k) for k in SCORED_FIELDS},
                     checks=score_fields(got, item["labels"]),
                     errors=res.validation_errors,
+                    confidences=res.confidences,
                     cost_usd=res.cost_usd,
                     model=res.model,
                     repair_attempts=res.repair_attempts,
@@ -144,6 +145,22 @@ def report(results: list[dict[str, Any]], labels: dict[str, dict[str, Any]]) -> 
         f"- Sent to review: {_pct(sum(r['status'] == 'needs_review' for r in scored), len(scored))}",
         f"- Crashed: {len(results) - len(scored)}",
     ]
+    clean = [r for r in scored if not r["errors"]]
+    if clean:
+        lines += [
+            "",
+            "## Documents with no validation errors (does the confidence gate separate right from wrong?)",
+            "",
+            "| Document | Status | All fields right | Lowest confidence | Lowest field |",
+            "|---|---|---|---|---|",
+        ]
+        for r in clean:
+            conf = r.get("confidences") or {}
+            low = min(conf, key=conf.get) if conf else "n/a"
+            lines.append(
+                f"| {r['id']} | {r['status']} | {'yes' if all_ok[r['id']] else 'NO'} | "
+                f"{conf.get(low, float('nan')):.2f} | {low} |"
+            )
     lat = sorted(r["latency_s"] for r in scored)
     if lat:
         lines += [
