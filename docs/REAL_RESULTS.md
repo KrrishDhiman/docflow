@@ -9,15 +9,15 @@
 
 | Field | Correct | Notes |
 |---|---|---|
-| vendor | 84.4% (27/32) | SROIE and hand-labelled invoices (CORD has no store names) |
+| vendor | 87.5% (28/32) | SROIE and hand-labelled invoices (CORD has no store names) |
 | date | 62.1% (18/29) | SROIE and hand-labelled invoices (CORD has no dates) |
-| total | 63.8% (30/47) | all sources |
+| total | 61.7% (29/47) | all sources |
 | currency | 100.0% (5/5) |  |
 | invoice_number | 33.3% (2/6) |  |
 
 ## Routing (the number that matters in real use)
 
-- Every labelled field right: 44.7% (21/47)
+- Every labelled field right: 42.6% (20/47)
 - Auto-approved: 2.1% (1/47)
 - **Auto-approved but wrong: 0.0% (0/1)**
 - Sent to review: 97.9% (46/47)
@@ -25,8 +25,8 @@
 
 ## Speed and cost
 
-- Latency p50 47.9s, p95 49.7s (includes free-tier throttling, so it is not production latency)
-- Total cost: $0.2399
+- Latency p50 46.9s, p95 52.7s (includes free-tier throttling, so it is not production latency)
+- Total cost: $0.2034
 
 ## Limits
 
