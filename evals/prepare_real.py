@@ -4,6 +4,10 @@
     python evals/prepare_real.py --cord 15 --sroie-dir PATH/TO/SROIE --sroie 25 \
         --invoice-dir PATH/TO/INVOICE_IMAGES --invoices 10
 
+Fresh set (documents the code was never tuned on; none of the first 47 are picked):
+    python evals/prepare_real.py --out real_fresh --seed 7 --exclude evals/data/real_50/labels.json \
+        --cord 20 --sroie-dir PATH/TO/SROIE --sroie 100
+
 Sources and licences (credit them in the README):
   CORD v2      CC BY 4.0, https://github.com/clovaai/cord  (HF: naver-clova-ix/cord-v2)
   SROIE 2019   ICDAR 2019 competition data; check the licence of the copy you download
@@ -27,8 +31,11 @@ from typing import Any
 
 from real_data import parse_amount
 
-OUT = Path(__file__).resolve().parent / "data" / "real_50"
+DATA_ROOT = Path(__file__).resolve().parent / "data"
+OUT = DATA_ROOT / "real_50"
 SEED = 42
+ID_TAG = ""  # "f" for the fresh set, so its ids never clash with the first 47 documents
+EXCLUDE: set[str] = set()  # relative_path names already used elsewhere
 
 
 def _add(
@@ -37,7 +44,7 @@ def _add(
     if labels:
         items.append(
             {
-                "id": f"{source}-{len(items):03d}",
+                "id": f"{source}-{ID_TAG}{len(items):03d}",
                 "source": source,
                 "relative_path": name,
                 "mime_type": mime,
@@ -61,6 +68,8 @@ def prepare_cord(n: int, items: list[dict[str, Any]]) -> None:
         if total is None:
             continue
         name = f"cord_{i:04d}.png"
+        if name in EXCLUDE:
+            continue
         ds[i]["image"].convert("RGB").save(OUT / name)
         # CORD removed store name and date, so only the total is scored. Currency is unlabelled.
         _add(items, "cord", name, "image/png", {"total": total})
@@ -90,6 +99,8 @@ def prepare_sroie(src: Path, n: int, items: list[dict[str, Any]]) -> None:
         if "total" not in labels:
             continue
         name = f"sroie_{img.stem}.jpg"
+        if name in EXCLUDE:
+            continue
         shutil.copy(img, OUT / name)
         _add(items, "sroie", name, "image/jpeg", labels)
         kept += 1
@@ -145,7 +156,26 @@ def main() -> None:
     ap.add_argument(
         "--finish", action="store_true", help="read invoice_labels.csv into labels.json"
     )
+    ap.add_argument("--seed", type=int, default=42, help="shuffle seed")
+    ap.add_argument(
+        "--out", default="real_50", help="folder name under evals/data (use real_fresh for the fresh set)"
+    )
+    ap.add_argument(
+        "--exclude",
+        type=Path,
+        action="append",
+        default=[],
+        help="labels.json of a set already used; its documents are never picked (repeatable)",
+    )
     a = ap.parse_args()
+
+    global OUT, SEED, ID_TAG
+    SEED = a.seed
+    OUT = DATA_ROOT / a.out
+    if a.out != "real_50":
+        ID_TAG = "f"
+    for ex in a.exclude:
+        EXCLUDE.update(i["relative_path"] for i in json.loads(ex.read_text(encoding="utf-8")))
 
     OUT.mkdir(parents=True, exist_ok=True)
     labels_file = OUT / "labels.json"
@@ -162,6 +192,12 @@ def main() -> None:
         prepare_invoices(a.invoice_dir, a.invoices)
     if a.finish:
         finish_invoices(items)
+    # Half of each source is for choosing any thresholds, the other half is only for testing them.
+    seen: dict[str, int] = {}
+    for it in items:
+        n = seen.get(it["source"], 0)
+        it["split"] = "calibrate" if n % 2 == 0 else "test"
+        seen[it["source"]] = n + 1
     labels_file.write_text(json.dumps(items, indent=2), encoding="utf-8")
     by_src: dict[str, int] = {}
     for i in items:

@@ -43,3 +43,40 @@ def test_scoring_only_checks_labelled_fields() -> None:
     res = score_fields(got, {"vendor": "ACME SDN BHD", "date": "25/12/2018", "total": 12.4})
     assert res == {"vendor": True, "date": True, "total": False}
     assert not vendor_match("", "x")
+
+
+def test_wilson_interval_is_honest_for_small_samples() -> None:
+    from real_data import wilson
+
+    lo, hi = wilson(46, 47)
+    assert 0.88 < lo < 0.90 and hi > 0.99
+    lo0, hi0 = wilson(0, 11)  # zero wrong out of 11 is NOT "zero risk"
+    assert lo0 < 1e-9 and 0.2 < hi0 < 0.3
+    assert wilson(0, 0) == (0.0, 1.0)
+
+
+def test_prepare_sroie_skips_excluded_documents_and_tags_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import prepare_real
+
+    src = tmp_path / "src"
+    src.mkdir()
+    for n in range(6):
+        (src / f"r{n}.jpg").write_bytes(b"x")
+        (src / f"r{n}.txt").write_text(
+            json.dumps({"company": f"SHOP {n}", "date": "01/02/2018", "total": "9.50"})
+        )
+    out = tmp_path / "out"
+    out.mkdir()
+    monkeypatch.setattr(prepare_real, "OUT", out)
+    monkeypatch.setattr(prepare_real, "ID_TAG", "f")
+    monkeypatch.setattr(prepare_real, "EXCLUDE", {"sroie_r0.jpg", "sroie_r1.jpg"})
+    items: list[dict[str, object]] = []
+    prepare_real.prepare_sroie(src, 10, items)
+    names = {i["relative_path"] for i in items}
+    assert len(items) == 4
+    assert not names & {"sroie_r0.jpg", "sroie_r1.jpg"}
+    assert all(str(i["id"]).startswith("sroie-f") for i in items)

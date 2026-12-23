@@ -2,6 +2,7 @@
 
     python evals/real_eval.py --rpm 5                # picture + text (default), about 3 calls per document
     python evals/real_eval.py --rpm 5 --mode text    # OCR text only (the old way, for comparison)
+    python evals/real_eval.py --rpm 5 --data real_fresh   # the fresh set -> docs/REAL_RESULTS_real_fresh.md
 
 Resumable: finished documents are stored in results.jsonl and skipped on the next run.
 Writes docs/REAL_RESULTS.md. Uses whatever LLM_PROVIDER / key is in your .env.
@@ -16,15 +17,14 @@ import time
 from pathlib import Path
 from typing import Any
 
-from real_data import SCORED_FIELDS, score_fields
+from real_data import SCORED_FIELDS, score_fields, wilson
 
 from docflow.services.extractor import extract_invoice_plain
 from docflow.services.llm import get_llm_provider
 from docflow.services.parser import parse_document_bytes, render_page_images
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT / "data" / "real_50"
-REPORT = ROOT.parent / "docs" / "REAL_RESULTS.md"
+DATA_ROOT = ROOT / "data"
 
 
 class ThrottledLLM:
@@ -55,9 +55,9 @@ class ThrottledLLM:
         return attr
 
 
-def run(rpm: float, limit: int | None, mode: str = "image") -> list[dict[str, Any]]:
-    items = json.loads((DATA / "labels.json").read_text(encoding="utf-8"))[:limit]
-    done_file = DATA / "results.jsonl"
+def run(data_dir: Path, rpm: float, limit: int | None, mode: str = "image") -> list[dict[str, Any]]:
+    items = json.loads((data_dir / "labels.json").read_text(encoding="utf-8"))[:limit]
+    done_file = data_dir / "results.jsonl"
     done: dict[str, dict[str, Any]] = {}
     if done_file.exists():
         for line in done_file.read_text(encoding="utf-8").splitlines():
@@ -74,7 +74,7 @@ def run(rpm: float, limit: int | None, mode: str = "image") -> list[dict[str, An
             rec: dict[str, Any] = {"id": item["id"], "source": item["source"], "mode": mode}
             t0 = time.perf_counter()
             try:
-                data = (DATA / item["relative_path"]).read_bytes()
+                data = (data_dir / item["relative_path"]).read_bytes()
                 parsed = parse_document_bytes(
                     data, item["mime_type"], render_previews=False, use_ocr=True
                 )
@@ -106,7 +106,10 @@ def run(rpm: float, limit: int | None, mode: str = "image") -> list[dict[str, An
 
 
 def _pct(a: int, b: int) -> str:
-    return f"{a / b * 100:.1f}% ({a}/{b})" if b else "n/a"
+    if not b:
+        return "n/a"
+    lo, hi = wilson(a, b)
+    return f"{a / b * 100:.1f}% ({a}/{b}; 95% range {lo * 100:.0f}-{hi * 100:.0f}%)"
 
 
 def _text_vs_image_section(rows: list[dict[str, Any]], labels: dict[str, dict[str, Any]]) -> list[str]:
@@ -168,7 +171,11 @@ def _text_vs_image_section(rows: list[dict[str, Any]], labels: dict[str, dict[st
     return lines
 
 
-def report(results: list[dict[str, Any]], labels: dict[str, dict[str, Any]]) -> str:
+def report(
+    results: list[dict[str, Any]],
+    labels: dict[str, dict[str, Any]],
+    splits: dict[str, str] | None = None,
+) -> str:
     scored = [r for r in results if r["status"] != "crashed"]
     by_src: dict[str, int] = {}
     for r in results:
@@ -211,6 +218,19 @@ def report(results: list[dict[str, Any]], labels: dict[str, dict[str, Any]]) -> 
         f"- Sent to review: {_pct(sum(r['status'] == 'needs_review' for r in scored), len(scored))}",
         f"- Crashed: {len(results) - len(scored)}",
     ]
+    if splits and any(v == "test" for v in splits.values()):
+        lines += ["", "## Calibrate half vs test half (thresholds may only be chosen on the first)", ""]
+        for part in ("calibrate", "test"):
+            rows = [r for r in scored if splits.get(r["id"]) == part]
+            if not rows:
+                continue
+            ap_ = [r for r in rows if r["status"] == "approved"]
+            bad = [r for r in ap_ if not all_ok[r["id"]]]
+            tot = [r["checks"]["total"] for r in rows if "total" in r["checks"]]
+            lines.append(
+                f"- **{part}** ({len(rows)} docs): total right {_pct(sum(tot), len(tot))}; "
+                f"auto-approved {_pct(len(ap_), len(rows))}; approved but wrong {_pct(len(bad), len(ap_))}"
+            )
     clean = [r for r in scored if not r["errors"]]
     if clean:
         lines += [
@@ -269,11 +289,19 @@ def main() -> None:
         default="image",
         help="image: Gemini also sees the page picture (final answer = picture read); text: OCR text only",
     )
+    ap.add_argument(
+        "--data", default="real_50", help="folder under evals/data (real_fresh for the fresh set)"
+    )
     a = ap.parse_args()
-    results = run(a.rpm, a.limit, a.mode)
-    labels = {i["id"]: i["labels"] for i in json.loads((DATA / "labels.json").read_text())}
-    REPORT.write_text(report(results, labels), encoding="utf-8")
-    print(f"Wrote {REPORT}")
+    data = DATA_ROOT / a.data
+    results = run(data, a.rpm, a.limit, a.mode)
+    items = json.loads((data / "labels.json").read_text(encoding="utf-8"))
+    labels = {i["id"]: i["labels"] for i in items}
+    splits = {i["id"]: i["split"] for i in items if "split" in i}
+    name = "REAL_RESULTS.md" if a.data == "real_50" else f"REAL_RESULTS_{a.data}.md"
+    out = ROOT.parent / "docs" / name
+    out.write_text(report(results, labels, splits), encoding="utf-8")
+    print(f"Wrote {out}")
 
 
 if __name__ == "__main__":
