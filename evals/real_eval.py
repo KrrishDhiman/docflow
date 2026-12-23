@@ -1,6 +1,7 @@
 """Run the real public documents (evals/data/real_50) through the live pipeline and report honestly.
 
-    python evals/real_eval.py --rpm 5          # free Gemini tier: about 5 LLM calls a minute
+    python evals/real_eval.py --rpm 5                # picture + text (default), about 3 calls per document
+    python evals/real_eval.py --rpm 5 --mode text    # OCR text only (the old way, for comparison)
 
 Resumable: finished documents are stored in results.jsonl and skipped on the next run.
 Writes docs/REAL_RESULTS.md. Uses whatever LLM_PROVIDER / key is in your .env.
@@ -19,7 +20,7 @@ from real_data import SCORED_FIELDS, score_fields
 
 from docflow.services.extractor import extract_invoice_plain
 from docflow.services.llm import get_llm_provider
-from docflow.services.parser import parse_document_bytes
+from docflow.services.parser import parse_document_bytes, render_page_images
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data" / "real_50"
@@ -44,7 +45,7 @@ class ThrottledLLM:
 
     def __getattr__(self, name: str) -> Any:
         attr = getattr(self._inner, name)
-        if name in {"classify", "extract", "repair"} and callable(attr):
+        if name in {"classify", "extract", "repair", "classify_from_images", "extract_from_images"} and callable(attr):
 
             def wrapped(*args: Any, **kwargs: Any) -> Any:
                 self._wait()
@@ -54,7 +55,7 @@ class ThrottledLLM:
         return attr
 
 
-def run(rpm: float, limit: int | None) -> list[dict[str, Any]]:
+def run(rpm: float, limit: int | None, mode: str = "image") -> list[dict[str, Any]]:
     items = json.loads((DATA / "labels.json").read_text(encoding="utf-8"))[:limit]
     done_file = DATA / "results.jsonl"
     done: dict[str, dict[str, Any]] = {}
@@ -70,14 +71,15 @@ def run(rpm: float, limit: int | None) -> list[dict[str, Any]]:
             if item["id"] in done:
                 continue
             print(f"[{n}/{len(items)}] {item['id']}", flush=True)
-            rec: dict[str, Any] = {"id": item["id"], "source": item["source"]}
+            rec: dict[str, Any] = {"id": item["id"], "source": item["source"], "mode": mode}
             t0 = time.perf_counter()
             try:
                 data = (DATA / item["relative_path"]).read_bytes()
                 parsed = parse_document_bytes(
                     data, item["mime_type"], render_previews=False, use_ocr=True
                 )
-                res = extract_invoice_plain(parsed, llm=llm)
+                images = render_page_images(data, item["mime_type"]) if mode == "image" else None
+                res = extract_invoice_plain(parsed, llm=llm, images=images)
                 got = res.payload.fields.model_dump()
                 rec.update(
                     status=res.status,
@@ -89,6 +91,10 @@ def run(rpm: float, limit: int | None) -> list[dict[str, Any]]:
                     cost_usd=res.cost_usd,
                     model=res.model,
                     repair_attempts=res.repair_attempts,
+                    read_mode=res.read_mode,
+                    # Kept for the "text vs picture" analysis. The final answer is the picture read.
+                    text_read=res.text_read,
+                    disagreements=res.disagreements,
                 )
             except Exception as exc:  # keep going; a crash is a result too
                 rec.update(status="crashed", checks={}, error=f"{type(exc).__name__}: {exc}"[:300])
@@ -103,6 +109,65 @@ def _pct(a: int, b: int) -> str:
     return f"{a / b * 100:.1f}% ({a}/{b})" if b else "n/a"
 
 
+def _text_vs_image_section(rows: list[dict[str, Any]], labels: dict[str, dict[str, Any]]) -> list[str]:
+    """When the OCR-text read and the picture read disagree, which one was right?
+
+    The final answer is always the picture read (a deliberate 'trust the picture for now' rule).
+    This table checks that choice after the fact against the human labels.
+    """
+    lines = [
+        "",
+        "## Text read vs picture read (final answer = picture read)",
+        "",
+        f"Documents with both reads: **{len(rows)}**. A field is compared only where a label exists.",
+        "",
+        "| Field | Reads agree | Agree and right | Disagree: picture right | Disagree: text right | Disagree: both wrong |",
+        "|---|---|---|---|---|---|",
+    ]
+    detail: list[str] = []
+    for f in SCORED_FIELDS:
+        agree = agree_ok = img_ok = txt_ok = both_bad = n = 0
+        for r in rows:
+            lab = labels.get(r["id"], {})
+            if f not in r["checks"]:
+                continue
+            n += 1
+            txt_fields = (r["text_read"] or {}).get("fields", {})
+            txt_checks = score_fields(txt_fields, lab)
+            t_ok = bool(txt_checks.get(f))
+            i_ok = bool(r["checks"][f])
+            if f not in (r.get("disagreements") or []):
+                agree += 1
+                agree_ok += i_ok
+                continue
+            if i_ok and not t_ok:
+                img_ok += 1
+            elif t_ok and not i_ok:
+                txt_ok += 1
+                detail.append(
+                    f"- `{r['id']}` {f}: text read was right ({txt_fields.get(f)!r}), "
+                    f"picture read was wrong ({r['got'].get(f)!r}); label {lab.get(f)!r}"
+                )
+            elif not t_ok and not i_ok:
+                both_bad += 1
+        if n:
+            lines.append(f"| {f} | {agree}/{n} | {agree_ok}/{agree} | {img_ok} | {txt_ok} | {both_bad} |")
+    if detail:
+        lines += ["", "### Cases where keeping the picture read made the answer worse", ""] + detail
+    dis = [r for r in rows if r.get("disagreements")]
+    lines += ["", "### Every disagreement (for a manual look)", ""]
+    if not dis:
+        lines.append("- none")
+    for r in dis:
+        tf = (r["text_read"] or {}).get("fields", {})
+        lines.append(
+            f"- `{r['id']}` differ on {', '.join(r['disagreements'])}; "
+            f"text read: {{{', '.join(f'{k}: {tf.get(k)!r}' for k in SCORED_FIELDS)}}}; "
+            f"picture read: {r['got']}; label: {labels.get(r['id'])}"
+        )
+    return lines
+
+
 def report(results: list[dict[str, Any]], labels: dict[str, dict[str, Any]]) -> str:
     scored = [r for r in results if r["status"] != "crashed"]
     by_src: dict[str, int] = {}
@@ -113,6 +178,7 @@ def report(results: list[dict[str, Any]], labels: dict[str, dict[str, Any]]) -> 
         "# Real-data results (public documents)",
         "",
         f"- Documents: **{len(results)}** ({', '.join(f'{k}: {v}' for k, v in sorted(by_src.items()))})",
+        f"- Reading mode: `{next((r.get('mode') for r in results if r.get('mode')), 'text')}`",
         f"- Model: `{next((r.get('model') for r in scored if r.get('model')), 'unknown')}`",
         "- Sources: CORD v2 (CC BY 4.0), SROIE 2019, RVL-CDIP invoices labelled by hand.",
         "- Small sample, so every percentage has a wide margin of error.",
@@ -161,6 +227,10 @@ def report(results: list[dict[str, Any]], labels: dict[str, dict[str, Any]]) -> 
                 f"| {r['id']} | {r['status']} | {'yes' if all_ok[r['id']] else 'NO'} | "
                 f"{conf.get(low, float('nan')):.2f} | {low} |"
             )
+
+    both = [r for r in scored if r.get("text_read")]
+    if both:
+        lines += _text_vs_image_section(both, labels)
     lat = sorted(r["latency_s"] for r in scored)
     if lat:
         lines += [
@@ -193,8 +263,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rpm", type=float, default=5.0)
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument(
+        "--mode",
+        choices=["image", "text"],
+        default="image",
+        help="image: Gemini also sees the page picture (final answer = picture read); text: OCR text only",
+    )
     a = ap.parse_args()
-    results = run(a.rpm, a.limit)
+    results = run(a.rpm, a.limit, a.mode)
     labels = {i["id"]: i["labels"] for i in json.loads((DATA / "labels.json").read_text())}
     REPORT.write_text(report(results, labels), encoding="utf-8")
     print(f"Wrote {REPORT}")

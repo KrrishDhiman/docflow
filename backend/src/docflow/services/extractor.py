@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import difflib
+import re
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
 from docflow.schemas.extraction import (
@@ -128,6 +130,31 @@ def validate_extraction(payload: ExtractionPayloadSchema) -> list[str]:
     return errors
 
 
+def _same_vendor(a: str, b: str) -> bool:
+    na = " ".join(re.sub(r"[^a-z0-9 ]", " ", a.lower()).split())
+    nb = " ".join(re.sub(r"[^a-z0-9 ]", " ", b.lower()).split())
+    if not na or not nb:
+        return na == nb
+    return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.8
+
+
+def compare_reads(a: ExtractionPayloadSchema, b: ExtractionPayloadSchema) -> list[str]:
+    """Names of the key fields on which two independent reads of one document disagree."""
+    fa, fb = a.fields, b.fields
+    out: list[str] = []
+    if not _same_vendor(fa.vendor, fb.vendor):
+        out.append("vendor")
+    if fa.date.strip() != fb.date.strip():
+        out.append("date")
+    if not _close(fa.total, fb.total):
+        out.append("total")
+    if normalize_currency(fa.currency) != normalize_currency(fb.currency):
+        out.append("currency")
+    if fa.invoice_number.strip().upper() != fb.invoice_number.strip().upper():
+        out.append("invoice_number")
+    return out
+
+
 def calibrate_confidences(
     payload: ExtractionPayloadSchema,
     validation_errors: list[str],
@@ -206,6 +233,11 @@ class PlainExtractionOutcome:
     latency_ms: int
     model: str
     prompt_version: str
+    # Logged for analysis: which reader produced the answer, what the OCR-text read said,
+    # and where the picture read and the text read disagreed.
+    read_mode: str = "text"
+    text_read: dict[str, object] | None = None
+    disagreements: list[str] = field(default_factory=list)
 
 
 def extract_invoice_plain(
@@ -216,6 +248,7 @@ def extract_invoice_plain(
     max_repairs: int = 2,
     doc_cost_cap_usd: float = 0.50,
     enable_repair: bool = True,
+    images: list[bytes] | None = None,
 ) -> PlainExtractionOutcome:
     """Phase 4 plain-function extraction (classify -> extract -> validate -> repair -> route)."""
     provider = llm or get_llm_provider()
@@ -226,23 +259,48 @@ def extract_invoice_plain(
     total_cost = 0.0
     total_latency = 0
 
-    cls_res, cls_meta = provider.classify(parsed.full_text)
+    image_mode = bool(images) and hasattr(provider, "extract_from_images")
+    if image_mode:
+        cls_res, cls_meta = provider.classify_from_images(images, parsed.full_text)  # type: ignore[attr-defined]
+    else:
+        cls_res, cls_meta = provider.classify(parsed.full_text)
     _accumulate(cls_meta)
     total_tokens_in += cls_meta.tokens_in
     total_tokens_out += cls_meta.tokens_out
     total_cost += cls_meta.cost_usd
     total_latency += cls_meta.latency_ms
 
+    text_read: dict[str, object] | None = None
+    disagreements: list[str] = []
     payload, ext_meta = provider.extract(parsed.full_text, tables=tables)
     payload = normalize_payload(payload)
     total_tokens_in += ext_meta.tokens_in
     total_tokens_out += ext_meta.tokens_out
     total_cost += ext_meta.cost_usd
     total_latency += ext_meta.latency_ms
+    if image_mode:
+        # Second, independent read straight from the picture. For now the picture read is
+        # the answer even when the two reads disagree; the disagreement is only logged.
+        text_payload = payload
+        payload, img_meta = provider.extract_from_images(  # type: ignore[attr-defined]
+            images, parsed.full_text, tables=tables
+        )
+        payload = normalize_payload(payload)
+        disagreements = compare_reads(text_payload, payload)
+        text_read = {
+            "fields": text_payload.fields.model_dump(),
+            "confidences": dict(text_payload.confidences),
+        }
+        total_tokens_in += img_meta.tokens_in
+        total_tokens_out += img_meta.tokens_out
+        total_cost += img_meta.cost_usd
+        total_latency += img_meta.latency_ms
+        ext_meta = img_meta
 
     errors = validate_extraction(payload)
     repairs = 0
-    while enable_repair and errors and repairs < max_repairs and total_cost < doc_cost_cap_usd:
+    can_repair = enable_repair and not image_mode  # text-only repair would undo the picture read
+    while can_repair and errors and repairs < max_repairs and total_cost < doc_cost_cap_usd:
         repairs += 1
         payload, rep_meta = provider.repair(parsed.full_text, payload, errors, tables=tables)
         payload = normalize_payload(payload)
@@ -275,6 +333,9 @@ def extract_invoice_plain(
         latency_ms=total_latency,
         model=ext_meta.model,
         prompt_version=ext_meta.prompt_version,
+        read_mode="image" if image_mode else "text",
+        text_read=text_read,
+        disagreements=disagreements,
     )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import time
@@ -415,6 +416,20 @@ class DemoLLMProvider:
     def choose_tool(self, question: str) -> AskToolChoice | None:
         return None
 
+    def classify_from_images(
+        self, images: list[bytes], text: str
+    ) -> tuple[ClassificationSchema, LLMCallMeta]:
+        """The demo reader cannot see pictures; it reads the OCR text."""
+        return self.classify(text)
+
+    def extract_from_images(
+        self,
+        images: list[bytes],
+        text: str,
+        tables: list[list[list[str]]] | None = None,
+    ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]:
+        return self.extract(text, tables=tables)
+
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]:
         t0 = time.perf_counter()
         self.call_count += 1
@@ -532,17 +547,24 @@ class LangChainLLMProvider:
         user_content: str,
         prompt_version: str,
         heavy: bool,
+        images: list[bytes] | None = None,
     ) -> tuple[Any, LLMCallMeta]:
         model, model_name = self._build_chat_model(heavy=heavy)
         structured = model.with_structured_output(schema, include_raw=True)
+        human: HumanMessage
+        if images:
+            parts: list[str | dict[str, Any]] = [{"type": "text", "text": user_content}]
+            for img in images:
+                b64 = base64.b64encode(img).decode("ascii")
+                parts.append(
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
+                )
+            human = HumanMessage(content=parts)
+        else:
+            human = HumanMessage(content=user_content)
         t0 = time.perf_counter()
         result = self._invoke_with_retry(
-            lambda: structured.invoke(
-                [
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_content),
-                ]
-            )
+            lambda: structured.invoke([SystemMessage(content=system_prompt), human])
         )
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
         parsed = result["parsed"] if isinstance(result, dict) and "parsed" in result else result
@@ -571,6 +593,52 @@ class LangChainLLMProvider:
             heavy=False,
         )
         return cast(ClassificationSchema, parsed), meta
+
+    def classify_from_images(
+        self, images: list[bytes], text: str
+    ) -> tuple[ClassificationSchema, LLMCallMeta]:
+        prompt, version = load_prompt("classify_v1")
+        prompt += (
+            "\nThe attached page image(s) are the source of truth; the OCR text may be wrong "
+            "or empty."
+        )
+        parsed, meta = self._invoke_structured(
+            schema=ClassificationSchema,
+            system_prompt=prompt,
+            user_content=f"<DOCUMENT_TEXT>\n{text[:8000]}\n</DOCUMENT_TEXT>",
+            prompt_version=version + "+image",
+            heavy=False,
+            images=images,
+        )
+        return cast(ClassificationSchema, parsed), meta
+
+    def extract_from_images(
+        self,
+        images: list[bytes],
+        text: str,
+        tables: list[list[list[str]]] | None = None,
+    ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]:
+        prompt, version = load_prompt("extract_image_v1")
+        user_msg = (
+            f"<DOCUMENT_TEXT>\n{text[:24000]}\n</DOCUMENT_TEXT>\n"
+            f"<TABLES>\n{json.dumps(tables or [])}\n</TABLES>"
+        )
+        parsed, meta = self._invoke_structured(
+            schema=StructuredExtractionPayloadSchema,
+            system_prompt=prompt,
+            user_content=user_msg,
+            prompt_version=version,
+            heavy=True,
+            images=images,
+        )
+        strict_payload = cast(StructuredExtractionPayloadSchema, parsed)
+        return (
+            ExtractionPayloadSchema(
+                fields=strict_payload.fields,
+                confidences=strict_payload.confidences.model_dump(),
+            ),
+            meta,
+        )
 
     def extract(
         self,
