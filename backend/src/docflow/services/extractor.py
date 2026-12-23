@@ -201,6 +201,31 @@ def calibrate_confidences(
     return conf
 
 
+# The fields a person must be able to trust before a document is approved without review.
+# This is a business rule (what is needed to record an expense), not something fitted to data.
+# An invoice number is required for invoices only; receipts do not have one.
+REQUIRED_FIELDS = ("vendor", "date", "total")
+REQUIRED_FIELDS_INVOICE = (*REQUIRED_FIELDS, "invoice_number")
+
+
+def _blocking_errors(doc_type: str, errors: list[str]) -> list[str]:
+    """Validation errors that stop auto-approval.
+
+    Currency problems are shown to the reviewer but never block (the receipt often does not
+    print one). A missing invoice number blocks only invoices. Every other error, including
+    all of the 'numbers do not add up' checks, still blocks.
+    """
+    out = []
+    for err in errors:
+        lower = err.lower()
+        if "currency" in lower:
+            continue
+        if "invoice_number" in lower and doc_type != "invoice":
+            continue
+        out.append(err)
+    return out
+
+
 def should_auto_approve(
     *,
     doc_type: str,
@@ -208,14 +233,18 @@ def should_auto_approve(
     confidences: dict[str, float],
     threshold: float,
 ) -> bool:
-    """Route to auto-approved only when all checks pass and min confidence clears threshold."""
-    if validation_errors:
-        return False
+    """Approve without review only if the fields that matter are confident and checks pass.
+
+    Needs: invoice or receipt; no blocking validation error; and confidence >= threshold on
+    vendor, date and total (plus invoice_number for invoices). Confidence on currency,
+    subtotal, tax and line items is shown but does not decide approval.
+    """
     if doc_type not in ("invoice", "receipt"):
         return False
-    if not confidences:
+    if _blocking_errors(doc_type, validation_errors):
         return False
-    return min(confidences.values()) >= threshold
+    required = REQUIRED_FIELDS_INVOICE if doc_type == "invoice" else REQUIRED_FIELDS
+    return all(confidences.get(k, 0.0) >= threshold for k in required)
 
 
 @dataclass(slots=True)

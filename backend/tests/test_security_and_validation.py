@@ -296,3 +296,43 @@ def test_future_dates_are_rejected_but_today_is_fine() -> None:
     assert validate_extraction(_payload(date=today)) == []
     assert any("in the future" in e for e in validate_extraction(_payload(date=tomorrow_plus)))
     assert any("in the future" in e for e in validate_extraction(_payload(date="2078-02-09")))
+
+
+def _gate(doc_type: str, errors: list[str], **conf: float) -> bool:
+    base = {"vendor": 0.9, "date": 0.9, "total": 0.9, "invoice_number": 0.9}
+    base.update(conf)
+    return should_auto_approve(
+        doc_type=doc_type, validation_errors=errors, confidences=base, threshold=0.85
+    )
+
+
+def test_gate_looks_only_at_the_fields_that_matter() -> None:
+    # low currency / subtotal / tax / line_items confidence does not block
+    assert _gate("receipt", [], currency=0.3, subtotal=0.0, tax=0.0, line_items=0.1)
+    # but low vendor, date or total does
+    assert not _gate("receipt", [], vendor=0.8)
+    assert not _gate("receipt", [], date=0.0)
+    assert not _gate("receipt", [], total=0.5)
+
+
+def test_gate_invoice_number_is_needed_for_invoices_only() -> None:
+    assert _gate("receipt", ["invoice_number is empty"], invoice_number=0.0)
+    assert not _gate("invoice", ["invoice_number is empty"], invoice_number=0.0)
+    assert not _gate("invoice", [], invoice_number=0.5)
+
+
+def test_gate_currency_error_is_shown_but_does_not_block() -> None:
+    assert _gate("receipt", ["unknown currency ''"], currency=0.0)
+
+
+def test_gate_math_errors_still_block() -> None:
+    assert not _gate("receipt", ["subtotal + tax (49.00) does not equal total (53.00)"])
+    assert not _gate("receipt", ["line items sum (1.00) does not match subtotal (2.00)"])
+    assert not _gate("receipt", ["date '2078-01-01' is in the future"])
+
+
+def test_gate_other_document_types_never_auto_approve() -> None:
+    assert not _gate("other", [])
+    assert not should_auto_approve(
+        doc_type="receipt", validation_errors=[], confidences={}, threshold=0.85
+    )
