@@ -39,3 +39,4 @@ Thumbs.db
 
 # Real public datasets (download with evals/prepare_real.py)
 evals/data/real_50/
+evals/data/real_fresh/
