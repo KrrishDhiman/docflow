@@ -20,9 +20,14 @@ The first 47 documents (`real_50`) were used to find and fix problems, so scores
 too good. `real_fresh` is built from documents none of those changes were made on:
 
 ```
-python evals/prepare_real.py --out real_fresh --seed 7 --exclude evals/data/real_50/labels.json --cord 20 --sroie-dir PATH/TO/SROIE --sroie 100
+python evals/export_sroie_hf.py --out PATH/TO/sroie_more --skip 35 --n 140
+python evals/prepare_real.py --out real_fresh --seed 7 --exclude evals/data/real_50/labels.json --cord 20 --sroie-dir PATH/TO/sroie_more --sroie 100
 python evals/real_eval.py --rpm 5 --data real_fresh
 ```
+
+The first 47 used the first 35 rows of the Hugging Face SROIE `test` split (`jsdnrs/ICDAR2019-SROIE`, CC BY 4.0).
+`--skip 35` starts after them, and `prepare_real.py` also drops any receipt whose company, date and total
+match one already used (the same receipt scanned twice).
 
 Rules: run it once with the code frozen. Half of each source is marked `calibrate` (any cutoff
 may be chosen on it) and half `test` (only used to check). The report shows 95% ranges, because

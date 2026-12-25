@@ -80,3 +80,44 @@ def test_prepare_sroie_skips_excluded_documents_and_tags_ids(
     assert len(items) == 4
     assert not names & {"sroie_r0.jpg", "sroie_r1.jpg"}
     assert all(str(i["id"]).startswith("sroie-f") for i in items)
+
+
+def test_export_sroie_skips_rows_already_used(tmp_path: Path) -> None:
+    import json
+
+    from export_sroie_hf import export_rows
+    from PIL import Image
+
+    rows = [
+        {"image": Image.new("RGB", (8, 8)), "entities": {"company": f"SHOP {i}", "total": "1.00"}}
+        for i in range(10)
+    ]
+    out = tmp_path / "more"
+    assert export_rows(rows, out, skip=4, n=3) == 3
+    names = sorted(p.name for p in out.glob("*.jpg"))
+    assert names == ["hf0004.jpg", "hf0005.jpg", "hf0006.jpg"]
+    assert json.loads((out / "hf0004.txt").read_text())["company"] == "SHOP 4"
+
+
+def test_prepare_sroie_drops_receipts_whose_labels_match_a_used_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import prepare_real
+
+    src = tmp_path / "src"
+    src.mkdir()
+    for n, shop in enumerate(["A", "A", "B"]):  # r0 and r1 are the same receipt scanned twice
+        (src / f"r{n}.jpg").write_bytes(b"x")
+        (src / f"r{n}.txt").write_text(
+            json.dumps({"company": shop, "date": "01/02/2018", "total": "9.50"})
+        )
+    out = tmp_path / "out"
+    out.mkdir()
+    monkeypatch.setattr(prepare_real, "OUT", out)
+    monkeypatch.setattr(prepare_real, "EXCLUDE", set())
+    monkeypatch.setattr(prepare_real, "EXCLUDE_SROIE_LABELS", {("B", "2018-02-01", 9.5)})
+    items: list[dict[str, object]] = []
+    prepare_real.prepare_sroie(src, 10, items)
+    assert len(items) == 1  # B was used before; the duplicate A is kept only once

@@ -36,6 +36,8 @@ OUT = DATA_ROOT / "real_50"
 SEED = 42
 ID_TAG = ""  # "f" for the fresh set, so its ids never clash with the first 47 documents
 EXCLUDE: set[str] = set()  # relative_path names already used elsewhere
+# (vendor, date, total) of SROIE receipts already used: the same receipt scanned twice must not leak
+EXCLUDE_SROIE_LABELS: set[tuple[Any, Any, Any]] = set()
 
 
 def _add(
@@ -101,6 +103,10 @@ def prepare_sroie(src: Path, n: int, items: list[dict[str, Any]]) -> None:
         name = f"sroie_{img.stem}.jpg"
         if name in EXCLUDE:
             continue
+        triple = (labels.get("vendor"), labels.get("date"), labels.get("total"))
+        if triple in EXCLUDE_SROIE_LABELS:  # same receipt as one already used (or already picked)
+            continue
+        EXCLUDE_SROIE_LABELS.add(triple)
         shutil.copy(img, OUT / name)
         _add(items, "sroie", name, "image/jpeg", labels)
         kept += 1
@@ -175,7 +181,13 @@ def main() -> None:
     if a.out != "real_50":
         ID_TAG = "f"
     for ex in a.exclude:
-        EXCLUDE.update(i["relative_path"] for i in json.loads(ex.read_text(encoding="utf-8")))
+        used = json.loads(ex.read_text(encoding="utf-8"))
+        EXCLUDE.update(i["relative_path"] for i in used)
+        EXCLUDE_SROIE_LABELS.update(
+            (i["labels"].get("vendor"), i["labels"].get("date"), i["labels"].get("total"))
+            for i in used
+            if i["source"] == "sroie"
+        )
 
     OUT.mkdir(parents=True, exist_ok=True)
     labels_file = OUT / "labels.json"
