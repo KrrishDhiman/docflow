@@ -91,6 +91,9 @@ def run(data_dir: Path, rpm: float, limit: int | None, mode: str = "image") -> l
                     cost_usd=res.cost_usd,
                     model=res.model,
                     repair_attempts=res.repair_attempts,
+                    # Full picture-read answer before any gate logic, so a gate change can be
+                    # re-scored offline from this file without calling the LLM again.
+                    payload=res.payload.model_dump(),
                     read_mode=res.read_mode,
                     # Kept for the "text vs picture" analysis. The final answer is the picture read.
                     text_read=res.text_read,

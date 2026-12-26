@@ -193,8 +193,9 @@ def calibrate_confidences(
         elif "does not equal total" in lower:
             conf["total"] = min(conf["total"], 0.50)
         elif "subtotal" in lower or "line_item" in lower:
+            # Line items are the least reliable part of a receipt (discounts, service charges,
+            # rounding). They say little about the printed total, so only subtotal is doubted.
             conf["subtotal"] = min(conf["subtotal"], 0.55)
-            conf["total"] = min(conf["total"], 0.60)
         elif "total" in lower:
             conf["total"] = min(conf["total"], 0.50)
 
@@ -208,17 +209,23 @@ REQUIRED_FIELDS = ("vendor", "date", "total")
 REQUIRED_FIELDS_INVOICE = (*REQUIRED_FIELDS, "invoice_number")
 
 
+def is_line_item_error(err: str) -> bool:
+    lower = err.lower()
+    return "line items sum" in lower or "line_item[" in lower
+
+
 def _blocking_errors(doc_type: str, errors: list[str]) -> list[str]:
     """Validation errors that stop auto-approval.
 
-    Currency problems are shown to the reviewer but never block (the receipt often does not
-    print one). A missing invoice number blocks only invoices. Every other error, including
-    all of the 'numbers do not add up' checks, still blocks.
+    Shown to the reviewer but never blocking: currency problems (the receipt often does not
+    print one) and line-item arithmetic (items vs subtotal; on real receipts these were wrong
+    far more often than the printed total was). A missing invoice number blocks only invoices.
+    Every other error, including 'subtotal + tax does not equal total', still blocks.
     """
     out = []
     for err in errors:
         lower = err.lower()
-        if "currency" in lower:
+        if "currency" in lower or is_line_item_error(err):
             continue
         if "invoice_number" in lower and doc_type != "invoice":
             continue

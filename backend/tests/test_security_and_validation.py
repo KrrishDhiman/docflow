@@ -325,10 +325,25 @@ def test_gate_currency_error_is_shown_but_does_not_block() -> None:
     assert _gate("receipt", ["unknown currency ''"], currency=0.0)
 
 
-def test_gate_math_errors_still_block() -> None:
+def test_gate_total_math_and_other_errors_still_block() -> None:
     assert not _gate("receipt", ["subtotal + tax (49.00) does not equal total (53.00)"])
-    assert not _gate("receipt", ["line items sum (1.00) does not match subtotal (2.00)"])
     assert not _gate("receipt", ["date '2078-01-01' is in the future"])
+    assert not _gate("receipt", ["total is zero or missing"])
+
+
+def test_gate_line_item_arithmetic_is_shown_but_does_not_block() -> None:
+    assert _gate("receipt", ["line items sum (109.90) does not match subtotal (103.71)"])
+    assert _gate("receipt", ["line_item[0] qty*unit_price (18.87) != amount (20.00)"])
+
+
+def test_line_item_errors_do_not_cut_total_confidence() -> None:
+    p = ExtractionPayloadSchema(
+        fields=ExtractionFieldsSchema(vendor="Shop", date="2018-01-01", total=20.0, currency="MYR"),
+        confidences={"vendor": 0.95, "date": 0.95, "total": 0.95},
+    )
+    confs = calibrate_confidences(p, ["line items sum (20.00) does not match subtotal (18.87)"])
+    assert confs["total"] == 0.95
+    assert confs["subtotal"] <= 0.55
 
 
 def test_gate_other_document_types_never_auto_approve() -> None:
