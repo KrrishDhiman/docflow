@@ -148,7 +148,7 @@ def test_validation_and_repair_loop() -> None:
         ocr_used=False,
     )
     fake = BrokenThenFixedLLM()
-    outcome = extract_invoice_plain(parsed, llm=fake)
+    outcome = extract_invoice_plain(parsed, llm=fake)  # type: ignore[arg-type]
     assert fake.repairs == 1
     assert outcome.repair_attempts == 1
     assert outcome.validation_errors == []

@@ -6,9 +6,13 @@ import io
 
 from PIL import Image
 
-from docflow.schemas.extraction import ExtractionFieldsSchema, ExtractionPayloadSchema
+from docflow.schemas.extraction import (
+    ExtractionFieldsSchema,
+    ExtractionPayloadSchema,
+    LLMCallMeta,
+)
 from docflow.services.extractor import compare_reads, extract_invoice_plain
-from docflow.services.llm import DemoLLMProvider, LLMCallMeta
+from docflow.services.llm import DemoLLMProvider
 from docflow.services.parser import ParsedDocument, ParsedPage, render_page_images
 
 
@@ -126,8 +130,9 @@ def test_render_page_images_shrinks_and_returns_jpeg() -> None:
 def test_render_page_images_pdf_respects_max_pages() -> None:
     import pymupdf
 
-    doc = pymupdf.open()
+    doc = pymupdf.open()  # type: ignore[no-untyped-call]
     for _ in range(4):
         doc.new_page().insert_text((72, 72), "hello")
-    pages = render_page_images(doc.tobytes(), "application/pdf", max_pages=2)
+    data = doc.tobytes()  # type: ignore[no-untyped-call]
+    pages = render_page_images(data, "application/pdf", max_pages=2)
     assert len(pages) == 2

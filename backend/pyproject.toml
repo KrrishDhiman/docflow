@@ -81,7 +81,7 @@ strict = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "pytesseract.*", "authlib.*", "pdfplumber.*"]
+module = ["celery.*", "pytesseract.*", "authlib.*", "pdfplumber.*", "real_data", "prepare_real", "export_sroie_hf"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

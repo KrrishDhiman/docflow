@@ -83,7 +83,7 @@ async def test_agent_uses_tool_output_as_evidence(monkeypatch: pytest.MonkeyPatc
         AskToolChoice(tool="spend_summary"), "No budget is set. Spend was USD 790.63."
     )
     result = await ask.answer_workspace_question(
-        None,
+        None,  # type: ignore[arg-type]
         tenant_id=uuid.uuid4(),
         question="Did we spend too much?",
         llm=llm,  # type: ignore[arg-type]
@@ -97,7 +97,7 @@ async def test_agent_uses_tool_output_as_evidence(monkeypatch: pytest.MonkeyPatc
 async def test_agent_none_tool_has_no_evidence_and_no_citations() -> None:
     llm = ScriptedLLM(AskToolChoice(tool="none"), "NOT_FOUND: I can only answer from invoices.")
     result = await ask.answer_workspace_question(
-        None,
+        None,  # type: ignore[arg-type]
         tenant_id=uuid.uuid4(),
         question="hi",
         llm=llm,  # type: ignore[arg-type]
@@ -131,9 +131,9 @@ async def test_demo_provider_keeps_keyword_routing(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(ask, "sql_query_extractions", fake_sql)
     result = await ask.answer_workspace_question(
-        None,
+        None,  # type: ignore[arg-type]
         tenant_id=uuid.uuid4(),
         question="total?",
-        llm=DemoLLMProvider(),  # type: ignore[arg-type]
+        llm=DemoLLMProvider(),
     )
     assert result.route == "sql"
