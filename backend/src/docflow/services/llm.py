@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import time
@@ -13,12 +14,14 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
 from docflow.core.config import Settings, get_settings
+from docflow.schemas.ask import AskToolChoice
 from docflow.schemas.extraction import (
     ClassificationSchema,
     ExtractionFieldsSchema,
     ExtractionPayloadSchema,
     LineItemSchema,
     LLMCallMeta,
+    StructuredExtractionPayloadSchema,
 )
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
@@ -26,8 +29,11 @@ PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),
+    "claude-sonnet-4-5": (3.00, 15.00),
     "claude-3-5-sonnet-latest": (3.00, 15.00),
     "claude-3-5-haiku-latest": (0.80, 4.00),
+    "gemini-3.8-flash": (0.15, 0.60),
+    "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.0-flash": (0.10, 0.40),
     "demo-heuristic-v1": (0.0, 0.0),
 }
@@ -86,6 +92,29 @@ class LLMProviderProtocol(Protocol):
     ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]: ...
 
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]: ...
+
+    def choose_tool(self, question: str) -> AskToolChoice | None:
+        """Pick the Ask tool for a question; None means "not supported, use keyword routing"."""
+        ...
+
+
+def message_text(content: Any) -> str:
+    """Plain text of a chat-model reply.
+
+    Newer Gemini models return a list of blocks (text plus thought signatures)
+    instead of a string; keep only the text parts.
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text", "")))
+        return "".join(parts).strip()
+    return str(content)
 
 
 def _parse_money(raw: str) -> float:
@@ -294,7 +323,7 @@ class DemoLLMProvider:
 
         def _find_amount(label_regex: str) -> float | None:
             m = re.search(
-                rf"(?:{label_regex})\s*[:\-]?\s*(?:USD|EUR|GBP|INR|CAD|AUD)?\s*[$€£₹]?\s*(\d[\d,]*\.\d{{2}})",
+                rf"\b(?:{label_regex})\b\s*[:\-]?\s*(?:USD|EUR|GBP|INR|CAD|AUD)?\s*[$€£₹]?\s*(\d[\d,]*\.\d{{2}})",
                 text,
                 re.I,
             )
@@ -302,18 +331,13 @@ class DemoLLMProvider:
 
         subtotal = _find_amount(r"Sub[\s\-]?total")
         tax = _find_amount(r"(?:Sales\s+)?Tax(?:\s*\([^)]*\))?|VAT|GST")
-        total = _find_amount(r"(?:Grand\s+|Amount\s+|Balance\s+)?Total(?:\s+Due)?")
-
-        if subtotal is None and line_items:
-            subtotal = round(sum(it.amount for it in line_items), 2)
-        if tax is None:
-            tax = 0.0
-        if total is None and subtotal is not None:
-            total = round(subtotal + tax, 2)
-        if subtotal is None and total is not None:
-            subtotal = round(max(0.0, total - tax), 2)
+        # The lookbehinds stop "Sub-total" / "Sub total" being read as the total.
+        total = _find_amount(
+            r"(?<!sub-)(?<!sub )(?:Grand\s+|Amount\s+|Balance\s+)?Total(?:\s+Due)?"
+        )
 
         subtotal_val = subtotal if subtotal is not None else 0.0
+        tax_val = tax if tax is not None else 0.0
         total_val = total if total is not None else 0.0
 
         confidences = {
@@ -322,7 +346,7 @@ class DemoLLMProvider:
             "date": 0.93 if re.match(r"^\d{4}-\d{2}-\d{2}$", date_str) else 0.42,
             "currency": 0.96 if currency else 0.50,
             "subtotal": 0.92 if subtotal is not None else 0.45,
-            "tax": 0.90,
+            "tax": 0.90 if tax is not None else 0.70,
             "total": 0.95 if total is not None else 0.40,
         }
 
@@ -333,7 +357,7 @@ class DemoLLMProvider:
                 date=date_str,
                 currency=currency,
                 subtotal=subtotal_val,
-                tax=tax,
+                tax=tax_val,
                 total=total_val,
                 line_items=line_items,
             ),
@@ -358,48 +382,24 @@ class DemoLLMProvider:
         errors: list[str],
         tables: list[list[list[str]]] | None = None,
     ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]:
+        """Re-read the document text without fabricating or overwriting printed numbers."""
         t0 = time.perf_counter()
         self.call_count += 1
         _, prompt_ver = load_prompt("repair_v1")
-        fields = previous.fields.model_copy(deep=True)
-        confidences = dict(previous.confidences)
 
-        # Re-normalize date and currency
-        if fields.date:
+        # Strictly re-read the printed document (never calculate totals to force validation)
+        reread_payload, _ = DemoLLMProvider.extract(self, text, tables=tables)
+        self.call_count -= 1  # count repair as a single call
+
+        fields = reread_payload.fields.model_copy(deep=True)
+        if not fields.date and previous.fields.date:
+            fields.date = _normalize_date_str(previous.fields.date)
+        elif fields.date:
             fields.date = _normalize_date_str(fields.date)
         if not fields.currency:
             fields.currency = _detect_currency(text)
 
-        # Reconcile line items & subtotal/total deterministically from extracted items
-        if fields.line_items:
-            repaired_items: list[LineItemSchema] = []
-            for item in fields.line_items:
-                amt = item.amount
-                if (
-                    item.quantity > 0
-                    and item.unit_price > 0
-                    and abs(item.quantity * item.unit_price - amt) > 0.02
-                ):
-                    amt = round(item.quantity * item.unit_price, 2)
-                repaired_items.append(
-                    LineItemSchema(
-                        description=item.description,
-                        quantity=item.quantity,
-                        unit_price=item.unit_price,
-                        amount=amt,
-                    )
-                )
-            fields.line_items = repaired_items
-            item_sum = round(sum(i.amount for i in repaired_items), 2)
-            if abs(item_sum - fields.subtotal) > 0.02:
-                fields.subtotal = item_sum
-
-        if abs((fields.subtotal + fields.tax) - fields.total) > 0.02:
-            fields.total = round(fields.subtotal + fields.tax, 2)
-
-        for key in ("subtotal", "total", "date", "currency"):
-            confidences[key] = max(confidences.get(key, 0.8), 0.88)
-
+        confidences = dict(reread_payload.confidences)
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
         return (
             ExtractionPayloadSchema(fields=fields, confidences=confidences),
@@ -412,6 +412,23 @@ class DemoLLMProvider:
                 latency_ms=latency_ms,
             ),
         )
+
+    def choose_tool(self, question: str) -> AskToolChoice | None:
+        return None
+
+    def classify_from_images(
+        self, images: list[bytes], text: str
+    ) -> tuple[ClassificationSchema, LLMCallMeta]:
+        """The demo reader cannot see pictures; it reads the OCR text."""
+        return self.classify(text)
+
+    def extract_from_images(
+        self,
+        images: list[bytes],
+        text: str,
+        tables: list[list[list[str]]] | None = None,
+    ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]:
+        return self.extract(text, tables=tables)
 
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]:
         t0 = time.perf_counter()
@@ -477,16 +494,50 @@ class LangChainLLMProvider:
             from langchain_google_genai import ChatGoogleGenerativeAI
 
             model_name = self._settings.gemini_extract_model
-            return (
-                ChatGoogleGenerativeAI(
-                    model=model_name,
-                    google_api_key=self._settings.google_api_key,
-                    temperature=0,
-                    timeout=timeout,
-                ),
-                model_name,
-            )
+            kwargs: dict[str, Any] = {
+                "model": model_name,
+                "google_api_key": self._settings.google_api_key,
+                "timeout": timeout,
+            }
+            if not model_name.startswith("gemini-3"):
+                kwargs["temperature"] = 0
+            return ChatGoogleGenerativeAI(**kwargs), model_name
         raise ValueError(f"Unsupported external LLM provider: {self._provider}")
+
+    @staticmethod
+    def _is_retryable_rate_limit(exc: Exception) -> float | None:
+        """Return wait seconds if exc is a transient 429/503 rate-limit or unavailable error."""
+        msg = str(exc).lower()
+        retryable = any(
+            marker in msg
+            for marker in (
+                "429",
+                "resource_exhausted",
+                "rate limit",
+                "rate_limit",
+                "too many requests",
+                "quota",
+                "503",
+                "unavailable",
+            )
+        )
+        if not retryable:
+            return None
+        match = re.search(r"retry\s*(?:in|after)\s*([0-9]+(?:\.[0-9]+)?)\s*s", msg)
+        if match:
+            return min(60.0, max(1.0, float(match.group(1))))
+        return 0.0
+
+    def _invoke_with_retry(self, fn: Any, max_attempts: int = 5) -> Any:
+        for attempt in range(max_attempts):
+            try:
+                return fn()
+            except Exception as exc:
+                hint_wait = self._is_retryable_rate_limit(exc)
+                if hint_wait is None or attempt == max_attempts - 1:
+                    raise
+                delay = hint_wait if hint_wait > 0 else min(60.0, 2.0 * (2**attempt))
+                time.sleep(delay)
 
     def _invoke_structured(
         self,
@@ -496,15 +547,24 @@ class LangChainLLMProvider:
         user_content: str,
         prompt_version: str,
         heavy: bool,
+        images: list[bytes] | None = None,
     ) -> tuple[Any, LLMCallMeta]:
         model, model_name = self._build_chat_model(heavy=heavy)
         structured = model.with_structured_output(schema, include_raw=True)
+        human: HumanMessage
+        if images:
+            parts: list[str | dict[str, Any]] = [{"type": "text", "text": user_content}]
+            for img in images:
+                b64 = base64.b64encode(img).decode("ascii")
+                parts.append(
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
+                )
+            human = HumanMessage(content=parts)
+        else:
+            human = HumanMessage(content=user_content)
         t0 = time.perf_counter()
-        result = structured.invoke(
-            [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=user_content),
-            ]
+        result = self._invoke_with_retry(
+            lambda: structured.invoke([SystemMessage(content=system_prompt), human])
         )
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
         parsed = result["parsed"] if isinstance(result, dict) and "parsed" in result else result
@@ -534,6 +594,52 @@ class LangChainLLMProvider:
         )
         return cast(ClassificationSchema, parsed), meta
 
+    def classify_from_images(
+        self, images: list[bytes], text: str
+    ) -> tuple[ClassificationSchema, LLMCallMeta]:
+        prompt, version = load_prompt("classify_v1")
+        prompt += (
+            "\nThe attached page image(s) are the source of truth; the OCR text may be wrong "
+            "or empty."
+        )
+        parsed, meta = self._invoke_structured(
+            schema=ClassificationSchema,
+            system_prompt=prompt,
+            user_content=f"<DOCUMENT_TEXT>\n{text[:8000]}\n</DOCUMENT_TEXT>",
+            prompt_version=version + "+image",
+            heavy=False,
+            images=images,
+        )
+        return cast(ClassificationSchema, parsed), meta
+
+    def extract_from_images(
+        self,
+        images: list[bytes],
+        text: str,
+        tables: list[list[list[str]]] | None = None,
+    ) -> tuple[ExtractionPayloadSchema, LLMCallMeta]:
+        prompt, version = load_prompt("extract_image_v1")
+        user_msg = (
+            f"<DOCUMENT_TEXT>\n{text[:24000]}\n</DOCUMENT_TEXT>\n"
+            f"<TABLES>\n{json.dumps(tables or [])}\n</TABLES>"
+        )
+        parsed, meta = self._invoke_structured(
+            schema=StructuredExtractionPayloadSchema,
+            system_prompt=prompt,
+            user_content=user_msg,
+            prompt_version=version,
+            heavy=True,
+            images=images,
+        )
+        strict_payload = cast(StructuredExtractionPayloadSchema, parsed)
+        return (
+            ExtractionPayloadSchema(
+                fields=strict_payload.fields,
+                confidences=strict_payload.confidences.model_dump(),
+            ),
+            meta,
+        )
+
     def extract(
         self,
         text: str,
@@ -545,13 +651,20 @@ class LangChainLLMProvider:
             f"<DOCUMENT_TEXT>\n{text[:24000]}\n</DOCUMENT_TEXT>\n<TABLES>\n{table_json}\n</TABLES>"
         )
         parsed, meta = self._invoke_structured(
-            schema=ExtractionPayloadSchema,
+            schema=StructuredExtractionPayloadSchema,
             system_prompt=prompt,
             user_content=user_msg,
             prompt_version=version,
             heavy=True,
         )
-        return cast(ExtractionPayloadSchema, parsed), meta
+        strict_payload = cast(StructuredExtractionPayloadSchema, parsed)
+        return (
+            ExtractionPayloadSchema(
+                fields=strict_payload.fields,
+                confidences=strict_payload.confidences.model_dump(),
+            ),
+            meta,
+        )
 
     def repair(
         self,
@@ -567,26 +680,47 @@ class LangChainLLMProvider:
         )
         user_msg = f"<DOCUMENT_TEXT>\n{text[:24000]}\n</DOCUMENT_TEXT>"
         parsed, meta = self._invoke_structured(
-            schema=ExtractionPayloadSchema,
+            schema=StructuredExtractionPayloadSchema,
             system_prompt=prompt,
             user_content=user_msg,
             prompt_version=version,
             heavy=True,
         )
-        return cast(ExtractionPayloadSchema, parsed), meta
+        strict_payload = cast(StructuredExtractionPayloadSchema, parsed)
+        return (
+            ExtractionPayloadSchema(
+                fields=strict_payload.fields,
+                confidences=strict_payload.confidences.model_dump(),
+            ),
+            meta,
+        )
+
+    def choose_tool(self, question: str) -> AskToolChoice | None:
+        prompt, version = load_prompt("ask_tool_v1")
+        prompt = prompt.replace("{today}", datetime.now().strftime("%Y-%m-%d"))
+        parsed, _ = self._invoke_structured(
+            schema=AskToolChoice,
+            system_prompt=prompt,
+            user_content=question[:1000],
+            prompt_version=version,
+            heavy=False,
+        )
+        return cast(AskToolChoice, parsed) if parsed is not None else None
 
     def answer_question(self, question: str, context: str) -> tuple[str, LLMCallMeta]:
-        prompt, version = load_prompt("ask_v1")
+        prompt, version = load_prompt("ask_v2")
         model, model_name = self._build_chat_model(heavy=False)
         t0 = time.perf_counter()
-        resp = model.invoke(
-            [
-                SystemMessage(content=prompt),
-                HumanMessage(content=f"Question: {question}\n\nEvidence:\n{context[:16000]}"),
-            ]
+        resp = self._invoke_with_retry(
+            lambda: model.invoke(
+                [
+                    SystemMessage(content=prompt),
+                    HumanMessage(content=f"Question: {question}\n\nEvidence:\n{context[:16000]}"),
+                ]
+            )
         )
         latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
-        content = str(getattr(resp, "content", resp))
+        content = message_text(getattr(resp, "content", resp))
         usage = getattr(resp, "usage_metadata", None) or {}
         tokens_in = int(usage.get("input_tokens", len(question.split()) + len(context.split())))
         tokens_out = int(usage.get("output_tokens", len(content.split())))
@@ -610,16 +744,22 @@ def set_llm_override(provider: LLMProviderProtocol | None) -> None:
 
 
 def get_llm_provider(settings: Settings | None = None) -> LLMProviderProtocol:
-    """Return configured LLM provider (or test override)."""
+    """Return configured LLM provider (or test override); fail loudly if API key is missing."""
     if _llm_override is not None:
         return _llm_override
     cfg = settings or get_settings()
     if cfg.llm_provider == "demo":
         return DemoLLMProvider()
-    if cfg.llm_provider == "openai" and not cfg.openai_api_key:
-        return DemoLLMProvider()
-    if cfg.llm_provider == "anthropic" and not cfg.anthropic_api_key:
-        return DemoLLMProvider()
-    if cfg.llm_provider == "gemini" and not cfg.google_api_key:
-        return DemoLLMProvider()
-    return LangChainLLMProvider(cfg)
+    if cfg.llm_provider == "openai":
+        if not cfg.openai_api_key:
+            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+        return LangChainLLMProvider(cfg)
+    if cfg.llm_provider == "anthropic":
+        if not cfg.anthropic_api_key:
+            raise ValueError("ANTHROPIC_API_KEY is required when LLM_PROVIDER=anthropic")
+        return LangChainLLMProvider(cfg)
+    if cfg.llm_provider == "gemini":
+        if not cfg.google_api_key:
+            raise ValueError("GOOGLE_API_KEY is required when LLM_PROVIDER=gemini")
+        return LangChainLLMProvider(cfg)
+    raise ValueError(f"Unsupported LLM_PROVIDER: {cfg.llm_provider}")

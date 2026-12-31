@@ -14,6 +14,7 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 
 class VendorSpendItem(BaseModel):
     vendor: str
+    currency: str = "USD"
     invoice_count: int
     total_spend: float
     spend_share_pct: float
@@ -22,6 +23,7 @@ class VendorSpendItem(BaseModel):
 
 class MonthlySpendItem(BaseModel):
     month: str
+    currency: str = "USD"
     invoice_count: int
     monthly_spend: float
     cumulative_spend: float
@@ -57,41 +59,48 @@ async def spend_by_vendor(
         WITH latest_extractions AS (
             SELECT DISTINCT ON (e.document_id)
                 e.document_id,
+                e.status,
                 COALESCE(NULLIF(TRIM(e.fields->>'vendor'), ''), 'Unknown') AS vendor,
+                UPPER(COALESCE(NULLIF(TRIM(e.fields->>'currency'), ''), 'USD')) AS currency,
                 COALESCE((e.fields->>'total')::numeric, 0) AS total_amount
             FROM extractions e
             WHERE e.tenant_id = :tid
-              AND e.status = 'approved'
             ORDER BY e.document_id, e.version DESC
+        ),
+        approved_extractions AS (
+            SELECT * FROM latest_extractions WHERE status = 'approved'
         ),
         vendor_totals AS (
             SELECT
                 vendor,
+                currency,
                 COUNT(*) AS invoice_count,
                 ROUND(SUM(total_amount), 2) AS total_spend
-            FROM latest_extractions
-            GROUP BY vendor
+            FROM approved_extractions
+            GROUP BY vendor, currency
         )
         SELECT
             vendor,
+            currency,
             invoice_count,
             total_spend,
             ROUND(
-                CASE WHEN SUM(total_spend) OVER () > 0
-                     THEN (total_spend / SUM(total_spend) OVER ()) * 100
+                CASE WHEN SUM(total_spend) OVER (PARTITION BY currency) > 0
+                     THEN (total_spend / SUM(total_spend) OVER (PARTITION BY currency)) * 100
                      ELSE 0
                 END,
                 2
             ) AS spend_share_pct,
-            RANK() OVER (ORDER BY total_spend DESC) AS spend_rank
+            RANK() OVER (PARTITION BY currency ORDER BY total_spend DESC) AS spend_rank
         FROM vendor_totals
-        ORDER BY spend_rank ASC, vendor ASC
+        ORDER BY currency ASC, spend_rank ASC, vendor ASC
         """
     )
     rows = (await db.execute(sql, {"tid": str(principal.tenant_id)})).fetchall()
     return [
         VendorSpendItem(
             vendor=str(r.vendor),
+            currency=str(r.currency),
             invoice_count=int(r.invoice_count),
             total_spend=float(r.total_spend),
             spend_share_pct=float(r.spend_share_pct),
@@ -111,38 +120,51 @@ async def monthly_spend(
         WITH latest_extractions AS (
             SELECT DISTINCT ON (e.document_id)
                 e.document_id,
+                e.status,
                 TO_CHAR(
                     COALESCE(NULLIF(e.fields->>'date', '')::date, e.created_at::date),
                     'YYYY-MM'
                 ) AS month,
+                UPPER(COALESCE(NULLIF(TRIM(e.fields->>'currency'), ''), 'USD')) AS currency,
                 COALESCE((e.fields->>'total')::numeric, 0) AS total_amount
             FROM extractions e
             WHERE e.tenant_id = :tid
-              AND e.status = 'approved'
             ORDER BY e.document_id, e.version DESC
+        ),
+        approved_extractions AS (
+            SELECT * FROM latest_extractions WHERE status = 'approved'
         ),
         monthly AS (
             SELECT
                 month,
+                currency,
                 COUNT(*) AS invoice_count,
                 ROUND(SUM(total_amount), 2) AS monthly_spend
-            FROM latest_extractions
-            GROUP BY month
+            FROM approved_extractions
+            GROUP BY month, currency
         )
         SELECT
             month,
+            currency,
             invoice_count,
             monthly_spend,
-            ROUND(SUM(monthly_spend) OVER (ORDER BY month ASC), 2) AS cumulative_spend,
-            ROUND(monthly_spend - LAG(monthly_spend) OVER (ORDER BY month ASC), 2) AS mom_delta
+            ROUND(
+                SUM(monthly_spend) OVER (PARTITION BY currency ORDER BY month ASC),
+                2
+            ) AS cumulative_spend,
+            ROUND(
+                monthly_spend - LAG(monthly_spend) OVER (PARTITION BY currency ORDER BY month ASC),
+                2
+            ) AS mom_delta
         FROM monthly
-        ORDER BY month ASC
+        ORDER BY currency ASC, month ASC
         """
     )
     rows = (await db.execute(sql, {"tid": str(principal.tenant_id)})).fetchall()
     return [
         MonthlySpendItem(
             month=str(r.month),
+            currency=str(r.currency),
             invoice_count=int(r.invoice_count),
             monthly_spend=float(r.monthly_spend),
             cumulative_spend=float(r.cumulative_spend),

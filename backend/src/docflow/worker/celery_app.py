@@ -1,5 +1,7 @@
 """Celery application configured for reliable at-least-once task execution."""
 
+import sys
+
 from celery import Celery
 
 from docflow.core.config import get_settings
@@ -27,7 +29,12 @@ celery_app.conf.update(
     broker_transport_options={
         "visibility_timeout": settings.celery_visibility_timeout,
         "max_retries": 1,
+        "unacked_restore_interval": 2,
+        "unacked_restore_throttle": 1,
     },
     result_backend_transport_options={"retry_policy": {"max_retries": 1}},
     task_track_started=True,
+    # On Windows, Celery uses synchronous synloop where remote-control LISTEN events can
+    # starve unacked message restoration; keep remote control enabled on Linux prefork/hub.
+    worker_enable_remote_control=(sys.platform != "win32"),
 )

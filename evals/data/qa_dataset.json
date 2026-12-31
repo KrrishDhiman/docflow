@@ -3,7 +3,10 @@
     "id": "qa_sql_00",
     "question": "How much did we pay Rodriguez Figueroa and Sanchez in total?",
     "expected_route": "sql",
-    "expected_fact": "2435.40",
+    "expected_fact": [
+      "total GBP 498.30",
+      "total USD 1937.10"
+    ],
     "expected_document": "train_80/inv-2000.pdf",
     "expected_page": 1
   },
@@ -11,7 +14,11 @@
     "id": "qa_sql_01",
     "question": "How much did we pay Doyle Ltd in total?",
     "expected_route": "sql",
-    "expected_fact": "1225.40",
+    "expected_fact": [
+      "total EUR 127.05",
+      "total INR 834.35",
+      "total USD 264.00"
+    ],
     "expected_document": "train_80/inv-2001.pdf",
     "expected_page": 1
   },
@@ -19,7 +26,10 @@
     "id": "qa_sql_02",
     "question": "How much did we pay Mcclain Miller and Henderson in total?",
     "expected_route": "sql",
-    "expected_fact": "3710.85",
+    "expected_fact": [
+      "total GBP 2192.30",
+      "total USD 1518.55"
+    ],
     "expected_document": "train_80/inv-2002.pdf",
     "expected_page": 1
   },
@@ -27,7 +37,11 @@
     "id": "qa_sql_03",
     "question": "How much did we pay Davis and Sons in total?",
     "expected_route": "sql",
-    "expected_fact": "4099.70",
+    "expected_fact": [
+      "total EUR 236.50",
+      "total INR 1732.50",
+      "total USD 2130.70"
+    ],
     "expected_document": "train_80/inv-2003.pdf",
     "expected_page": 1
   },
@@ -35,7 +49,10 @@
     "id": "qa_sql_04",
     "question": "How much did we pay Guzman Hoffman and Baldwin in total?",
     "expected_route": "sql",
-    "expected_fact": "2827.00",
+    "expected_fact": [
+      "total GBP 946.00",
+      "total USD 1881.00"
+    ],
     "expected_document": "train_80/inv-2004.pdf",
     "expected_page": 1
   },
@@ -43,7 +60,11 @@
     "id": "qa_sql_05",
     "question": "How much did we pay Gardner Robinson and Lawrence in total?",
     "expected_route": "sql",
-    "expected_fact": "3223.00",
+    "expected_fact": [
+      "total EUR 1342.00",
+      "total INR 990.00",
+      "total USD 891.00"
+    ],
     "expected_document": "train_80/inv-2005.pdf",
     "expected_page": 1
   },
@@ -51,7 +72,10 @@
     "id": "qa_sql_06",
     "question": "How much did we pay Blake and Sons in total?",
     "expected_route": "sql",
-    "expected_fact": "1779.25",
+    "expected_fact": [
+      "total GBP 960.85",
+      "total USD 818.40"
+    ],
     "expected_document": "train_80/inv-2006.pdf",
     "expected_page": 1
   },
@@ -59,7 +83,11 @@
     "id": "qa_sql_07",
     "question": "How much did we pay Henderson Ramirez and Lewis in total?",
     "expected_route": "sql",
-    "expected_fact": "2711.50",
+    "expected_fact": [
+      "total EUR 1765.50",
+      "total INR 594.00",
+      "total USD 352.00"
+    ],
     "expected_document": "train_80/inv-2007.pdf",
     "expected_page": 1
   },
@@ -67,7 +95,10 @@
     "id": "qa_sql_08",
     "question": "How much did we pay Garcia-James in total?",
     "expected_route": "sql",
-    "expected_fact": "7004.80",
+    "expected_fact": [
+      "total GBP 3982.00",
+      "total USD 3022.80"
+    ],
     "expected_document": "train_80/inv-2008.pdf",
     "expected_page": 1
   },
@@ -75,7 +106,11 @@
     "id": "qa_sql_09",
     "question": "How much did we pay Abbott-Munoz in total?",
     "expected_route": "sql",
-    "expected_fact": "634.70",
+    "expected_fact": [
+      "total EUR 352.00",
+      "total INR 198.00",
+      "total USD 84.70"
+    ],
     "expected_document": "train_80/inv-2009.pdf",
     "expected_page": 1
   },
@@ -83,7 +118,9 @@
     "id": "qa_sql_10",
     "question": "How much did we pay Blair PLC in total?",
     "expected_route": "sql",
-    "expected_fact": "367.40",
+    "expected_fact": [
+      "total USD 367.40"
+    ],
     "expected_document": "train_80/inv-2030.pdf",
     "expected_page": 1
   },
@@ -91,7 +128,9 @@
     "id": "qa_sql_11",
     "question": "How much did we pay Dudley Group in total?",
     "expected_route": "sql",
-    "expected_fact": "31.90",
+    "expected_fact": [
+      "total USD 31.90"
+    ],
     "expected_document": "train_80/inv-2031.pdf",
     "expected_page": 1
   },
@@ -99,7 +138,9 @@
     "id": "qa_sql_12",
     "question": "How much did we pay Arnold Ltd in total?",
     "expected_route": "sql",
-    "expected_fact": "1980.00",
+    "expected_fact": [
+      "total USD 1980.00"
+    ],
     "expected_document": "train_80/inv-2032.pdf",
     "expected_page": 1
   },
@@ -107,7 +148,9 @@
     "id": "qa_sql_13",
     "question": "How much did we pay Mcclure Ward and Lee in total?",
     "expected_route": "sql",
-    "expected_fact": "1534.50",
+    "expected_fact": [
+      "total EUR 1534.50"
+    ],
     "expected_document": "train_80/inv-2033.pdf",
     "expected_page": 1
   },
@@ -115,7 +158,9 @@
     "id": "qa_sql_14",
     "question": "How much did we pay Williams and Sons in total?",
     "expected_route": "sql",
-    "expected_fact": "1056.00",
+    "expected_fact": [
+      "total GBP 1056.00"
+    ],
     "expected_document": "train_80/inv-2034.pdf",
     "expected_page": 1
   },

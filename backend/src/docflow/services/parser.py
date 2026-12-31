@@ -63,6 +63,38 @@ def tesseract_available() -> bool:
     return shutil.which("tesseract") is not None
 
 
+def render_page_images(
+    data: bytes, mime_type: str, *, max_pages: int = 2, max_side: int = 1600
+) -> list[bytes]:
+    """Page pictures (JPEG bytes, longest side <= max_side) to show a vision model.
+
+    Photos are rotated upright using their EXIF tag. PDFs are rendered page by page.
+    """
+    out: list[bytes] = []
+
+    def _encode(img: Image.Image) -> bytes:
+        img = img.convert("RGB")
+        scale = max_side / max(img.size)
+        if scale < 1:
+            img = img.resize((round(img.width * scale), round(img.height * scale)))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=90)
+        return buf.getvalue()
+
+    if mime_type == "application/pdf":
+        open_pdf: Any = pymupdf.open
+        doc: Any = open_pdf(stream=data, filetype="pdf")
+        try:
+            for page_index in range(min(max_pages, doc.page_count)):
+                pix = doc[page_index].get_pixmap(dpi=150)
+                out.append(_encode(Image.open(io.BytesIO(pix.tobytes("png")))))
+        finally:
+            doc.close()
+    else:
+        out.append(_encode(ImageOps.exif_transpose(Image.open(io.BytesIO(data)))))
+    return out
+
+
 def _normalize_bbox(x0: float, y0: float, x1: float, y1: float, w: float, h: float) -> list[float]:
     if w <= 0 or h <= 0:
         return [0.0, 0.0, 0.0, 0.0]

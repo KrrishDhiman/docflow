@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     celery_broker_url: str = "redis://localhost:6379/0"
     celery_result_backend: str = "redis://localhost:6379/1"
     celery_visibility_timeout: int = 60
+    worker_lock_ttl_seconds: int = 12
+    worker_lock_blocking_timeout_seconds: int = 3
 
     # Object storage (MinIO locally, S3 / GCS interoperable in cloud)
     s3_endpoint_url: str = "http://localhost:9000"
@@ -72,8 +74,8 @@ class Settings(BaseSettings):
     google_api_key: str = ""
     openai_classify_model: str = "gpt-4o-mini"
     openai_extract_model: str = "gpt-4o"
-    anthropic_extract_model: str = "claude-3-5-sonnet-latest"
-    gemini_extract_model: str = "gemini-2.0-flash"
+    anthropic_extract_model: str = "claude-sonnet-4-5"
+    gemini_extract_model: str = "gemini-3.8-flash"
     openai_embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 384
     prompt_version: str = "v1"

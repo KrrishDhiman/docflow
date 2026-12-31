@@ -77,13 +77,13 @@ All numbers below come directly from [`evals/run_eval.py`](evals/run_eval.py) (`
 
 | Benchmark | Sample / Scope | Measured Result |
 |---|---|---|
-| Held-out Extraction (`test_20`) | 20 synthetic invoices (incl. rotated/blurred scans) | **100.0%** field & doc accuracy (p50 `35.49 ms`, p95 `309.49 ms`) |
-| Development Extraction (`train_80`) | 80 synthetic invoices (6 layouts) | **99.64%** field accuracy, **98.75%** doc exact accuracy |
+| Held-out Extraction (`test_20`) | 20 synthetic invoices (incl. rotated/blurred scans) | **100.0%** field & doc accuracy (p50 `17.86 ms`, p95 `419.0 ms`), demo rule-based reader |
+| Development Extraction (`train_80`) | 80 synthetic invoices (6 layouts) | **100.0%** field & doc accuracy, demo rule-based reader |
 | POS Receipts (`receipts_30`) | 30 synthetic receipts | **100.0%** field & doc accuracy |
-| Repair Loop Ablation | 20 perturbed arithmetic errors | **0.0%** without repair -> **100.0%** with validator + repair |
-| Hybrid Search (`hybrid_rerank`) | 17 RAG queries / 35 docs | **0.941** Recall@5, **0.941** MRR (vs `0.765` vector, `0.235` FTS) |
-| SQL vs Vector Ask Routing | 32 Q&A pairs | **100.0%** routing accuracy; **96.88%** answer accuracy (**33.33%** without SQL router) |
-| Crash Recovery & Webhooks | 20 jobs crashed mid-pipeline | **20/20** completed, **0** repeated `extract` LLM calls, **0** duplicate webhooks |
+| Repair Loop Ablation | 20 injected total misreads | **0.0%** without repair -> **100.0%** with re-read repair |
+| Hybrid Search (`hybrid_rerank`) | 17 RAG queries / 35 docs | **0.941** Recall@5, **0.941** MRR (vs `0.765` vector, `0.176` FTS recall) |
+| SQL vs Vector Ask Routing | 32 Q&A pairs | **100.0%** routing accuracy; **96.88%** answer accuracy (numeric questions without SQL router: **66.67%**) |
+| Crash Recovery & Webhooks | 20 simulated mid-pipeline crashes | **20/20** completed, **0** repeated `extract` LLM calls, **0** duplicate webhooks |
 
 Reproduce from a running stack with:
 
